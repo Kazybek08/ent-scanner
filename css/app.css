@@ -481,3 +481,4 @@ a.btn-primary { text-decoration: none; }
 .ans-img { cursor: zoom-in; }
 .ans-img.zoom { width: auto; max-width: none; height: 120px; cursor: zoom-out; }
 .ans-card { overflow-x: auto; }
+.label-link { display: inline-flex; align-items: center; }

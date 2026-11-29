@@ -1,7 +1,8 @@
 // Недельные тесты: список, создание и правка (вопросы и ключи), печать бланков.
 import { db, uid, getSetting, setSetting } from './db.js';
 import { t, getLang } from './i18n.js';
-import { $, el, fmtDate, today, loadFonts, saveBlob, confirmAsk } from './util.js';
+import { $, el, fmtDate, today, loadFonts, saveBlob, confirmAsk, shareOrSave } from './util.js';
+import { readDocx } from './wk-docx.js';
 import { WK_SUBJECTS, subjectLabel, defaultKind } from './wk-subjects.js';
 import { WK_MAX_Q } from './wk-template.js';
 import { nextTestCode, parseNumbered, testReport, byTime } from './wk-scoring.js';
@@ -24,6 +25,28 @@ export function initWeeklyTests() {
   $('#wkEditAddQ').addEventListener('click', () => { readRows(); if (draft.questions.length < WK_MAX_Q) draft.questions.push({ text: '', key: '' }); drawRows(); });
   $('#wkPasteQ').addEventListener('click', () => pasteList('text'));
   $('#wkPasteK').addEventListener('click', () => pasteList('key'));
+  // Word: шаблон и загрузка (со списка — новый тест, в редакторе — в текущий)
+  $('#wkWordTemplate').addEventListener('click', async () => {
+    const blob = await (await fetch('docs/weekly-template.docx')).blob();
+    await shareOrSave(blob, t('wk.word.templateFile'));
+  });
+  $('#wkWordFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    const result = file && await importWord(file);
+    if (!result) return;
+    pendingImport = result;
+    await setSetting('wkEdit', null);
+    location.hash = 'wkedit';
+  });
+  $('#wkEditWordFile').addEventListener('change', async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    const result = file && await importWord(file);
+    if (!result) return;
+    readHead(); readRows();
+    applyImport(result, false);
+  });
   $('#wkSubject').addEventListener('change', e => {
     $('#wkSubjectOther').hidden = e.target.value !== '_other';
     if (e.target.value !== '_other') setKind(defaultKind(e.target.value));
@@ -75,8 +98,54 @@ export async function renderWeeklyList() {
   }
 }
 
+// ---------- Загрузка из Word ----------
+let pendingImport = null;
+
+/** Файл → результат разбора или null (тогда учитель уже видит понятное сообщение). */
+async function importWord(file) {
+  const fail = text => { openForm({ title: t('wk.word.title'), message: text, submit: t('form.ok'), onSubmit: () => null }); return null; };
+  if (/\.doc$/i.test(file.name)) return fail(t('wk.word.oldDoc'));
+  let result;
+  try { result = await readDocx(await file.arrayBuffer()); }
+  catch (e) { console.error(e); return fail(t('wk.word.notDocx')); }
+  if (!result.questions.length) return fail(t('wk.word.none'));
+  return result;
+}
+
+function wordReport(r) {
+  const keys = r.questions.filter(q => q.key).length;
+  const lines = [t('wk.word.loaded', { n: r.questions.length, k: keys })];
+  for (const w of r.warnings) {
+    if (w.code === 'tooMany') lines.push(t('wk.word.tooMany', { n: w.n, max: WK_MAX_Q }));
+    else if (w.code === 'noKey') lines.push(t('wk.word.noKey', { list: w.list.join(', ') }));
+    else if (w.code === 'noKeys') lines.push(t('wk.word.noKeys'));
+    else if (w.code === 'noText') lines.push(t('wk.word.noText', { list: w.list.join(', ') }));
+  }
+  lines.push(t('wk.word.check'));
+  return lines.join(' ');
+}
+
+/** Вопросы и ключи из Word заменяют текущие; шапка (предмет, неделя…) — только то, что нашлось в файле. */
+function applyImport(result, fresh) {
+  draft.questions = result.questions.map(q => ({ ...q }));
+  const i = result.info;
+  if (i.subject) { draft.subject = i.subject; draft.kind = i.kind; }
+  if (i.week) draft.week = i.week;
+  if (i.date) draft.date = i.date;
+  if (i.topic) draft.topic = i.topic;
+  // язык вопросов — по буквам: казахские буквы → қаз
+  if (fresh) draft.lang = /[әғқңөұүһі]/i.test(draft.questions.map(q => q.text).join(' ')) ? 'kk' : 'ru';
+  fillHead();
+  drawRows();
+  const msg = $('#wkEditMsg');
+  msg.classList.toggle('error', result.warnings.some(w => w.code !== 'skipped'));
+  msg.textContent = wordReport(result);
+  msg.scrollIntoView?.({ block: 'nearest' });
+}
+
 // ---------- Редактор теста ----------
 let draft = null;
+let editorGroups = [];
 
 function setKind(kind) {
   $('#wkKind').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === kind)));
@@ -101,6 +170,19 @@ export async function renderWeeklyEditor() {
     topic: '', groups: [], questions: Array.from({ length: 10 }, () => ({ text: '', key: '' })),
   };
   $('#wkEditTitle').textContent = test ? `${testTitle(test)} · ${t('wk.code', { n: test.code })}` : t('wk.new');
+  editorGroups = [...new Set(students.filter(s => s.status !== 'left').map(s => s.group).filter(Boolean))].sort(collator.compare);
+  $('#wkEditDelete').hidden = !test;
+  $('#wkEditLocked').hidden = !sheets.length;
+  $('#wkEditMsg').textContent = '';
+  $('#wkEditMsg').classList.remove('error');
+  fillHead();
+  drawRows();
+  if (pendingImport && !test) applyImport(pendingImport, true);
+  pendingImport = null;
+}
+
+/** Поля шапки редактора ← draft. */
+function fillHead() {
   const sel = $('#wkSubject');
   sel.textContent = '';
   const lang = getLang();
@@ -119,7 +201,7 @@ export async function renderWeeklyEditor() {
   $('#wkDate').value = draft.date ?? '';
   $('#wkTopic').value = draft.topic ?? '';
   // группы — из списка учеников
-  const groups = [...new Set(students.filter(s => s.status !== 'left').map(s => s.group).filter(Boolean))].sort(collator.compare);
+  const groups = editorGroups;
   const chips = $('#wkGroups');
   chips.textContent = '';
   for (const g of groups) {
@@ -127,10 +209,18 @@ export async function renderWeeklyEditor() {
       onclick: e => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')) }));
   }
   $('#wkGroupsEmpty').hidden = groups.length > 0;
-  $('#wkEditDelete').hidden = !test;
-  $('#wkEditLocked').hidden = !sheets.length;
-  $('#wkEditMsg').textContent = '';
-  drawRows();
+}
+
+/** draft ← поля шапки (чтобы загрузка из Word не стёрла то, что учитель уже ввёл). */
+function readHead() {
+  const subj = $('#wkSubject').value;
+  draft.subject = subj === '_other' ? $('#wkSubjectOther').value.trim() : subj;
+  draft.kind = getSeg('#wkKind') ?? draft.kind;
+  draft.lang = getSeg('#wkLang') ?? draft.lang;
+  draft.week = $('#wkWeek').value.trim() ? +$('#wkWeek').value : null;
+  draft.date = $('#wkDate').value;
+  draft.topic = $('#wkTopic').value;
+  draft.groups = [...document.querySelectorAll('#wkGroups .chip[aria-pressed=true]')].map(b => b.textContent);
 }
 
 function drawRows() {

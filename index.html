@@ -292,10 +292,16 @@
 
   <!-- ===== Недельные тесты (рукописные ответы) ===== -->
   <section class="screen" data-screen="weekly" hidden>
-    <div class="toolbar one">
+    <div class="toolbar">
       <button class="btn-primary btn-small" id="wkAdd" type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span data-i18n="wk.new"></span></button>
+      <label class="btn-secondary btn-small" for="wkWordFile"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6M9 15l3-3 3 3"/></svg><span data-i18n="wk.word.load"></span></label>
+    </div>
+    <input class="visually-hidden" id="wkWordFile" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
+    <div class="toolbar-links">
+      <button class="btn-link" id="wkWordTemplate" type="button" data-i18n="wk.word.template"></button>
     </div>
     <p class="note" data-i18n="wk.lead"></p>
+    <p class="note" data-i18n="wk.word.lead"></p>
     <p class="card note" id="wkEmpty" hidden data-i18n="wk.empty"></p>
     <ul class="plain-list" id="wkList"></ul>
   </section>
@@ -327,7 +333,9 @@
       <div class="toolbar-links">
         <button class="btn-link" id="wkPasteQ" type="button" data-i18n="wk.pasteQ"></button>
         <button class="btn-link" id="wkPasteK" type="button" data-i18n="wk.pasteK"></button>
+        <label class="btn-link label-link" for="wkEditWordFile" data-i18n="wk.word.loadInto"></label>
       </div>
+      <input class="visually-hidden" id="wkEditWordFile" type="file" accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document">
       <div id="wkQuestions"></div>
       <button class="btn-secondary btn-small" id="wkEditAddQ" type="button" data-i18n="wk.addQ"></button>
     </div>
