@@ -482,3 +482,17 @@ a.btn-primary { text-decoration: none; }
 .ans-img.zoom { width: auto; max-width: none; height: 120px; cursor: zoom-out; }
 .ans-card { overflow-x: auto; }
 .label-link { display: inline-flex; align-items: center; }
+
+/* рисунки вопросов */
+.wk-img { display: grid; gap: 4px; padding: 6px; border: 1px dashed var(--color-border); border-radius: 10px; background: #fff; }
+.wk-img img { display: block; max-width: 100%; height: auto; max-height: 220px; object-fit: contain; justify-self: start; }
+.wk-img.key { background: var(--color-muted); }
+.wk-img-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-2); }
+.wk-img-bar .btn-link { min-height: 36px; padding: 0 4px; font-size: 14px; }
+.wk-img-add { justify-self: start; min-height: 36px; padding: 0 4px; font-size: 14px; }
+.danger-link { color: var(--color-destructive); }
+.q-pic { display: block; max-width: 100%; height: auto; margin: 6px 0; border-radius: 6px; background: #fff; cursor: zoom-in; }
+.q-pic.small { max-height: 90px; }
+.q-pic.key-img { max-height: 70px; border: 1px solid var(--color-border); }
+.q-pic.zoom { max-height: none; cursor: zoom-out; }
+.wk-head .q-pic.q-img { max-height: 160px; }

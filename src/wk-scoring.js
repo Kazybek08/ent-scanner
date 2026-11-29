@@ -2,7 +2,7 @@
 // Балл за вопрос: 1 — верно, 0,5 — частично, 0 — неверно или пусто. Ставит учитель;
 // совсем пустое поле приложение заранее отмечает 0 (учитель может поменять).
 
-import { pageOfQuestion } from './wk-template.js';
+import { pageOfQuestion, isLegacyVersion } from './wk-template.js';
 
 export const VALUES = [1, 0.5, 0];
 
@@ -33,14 +33,28 @@ export function answerState(sheet, n) {
   return 'todo';
 }
 
+// Страница листа: старые бланки (20–22) и гибкие (31–49) нумеруются отдельно, чтобы их страницы не путались.
+const pageKey = s => `${!s.version || isLegacyVersion(s.version) ? 'L' : 'D'}${s.page}`;
+
+/** На каком листе ученика вопрос n: гибкий бланк хранит номера своих вопросов (ns), старый — по правилу страниц. */
+export function sheetFor(test, work, n) {
+  let best = null;
+  for (const s of Object.values(work?.pages ?? {})) {
+    const has = s.ns?.length ? s.ns.includes(n) : pageOfQuestion(test.kind, n) === s.page;
+    if (has && (!best || s.createdAt > best.createdAt)) best = s;
+  }
+  return best;
+}
+
 /** Листы, которые относятся к ученику: последний скан каждой страницы. Повторы считаются. */
 export function collectWork(test, sheets) {
   const byStudent = new Map();
   for (const s of [...sheets].sort((a, b) => a.createdAt - b.createdAt)) {
     if (!s.ok || !s.studentId || s.testId !== test.id) continue;
     const w = byStudent.get(s.studentId) ?? { studentId: s.studentId, pages: {}, dupes: 0 };
-    if (w.pages[s.page]) w.dupes++;
-    w.pages[s.page] = s;
+    const key = pageKey(s);
+    if (w.pages[key]) w.dupes++;
+    w.pages[key] = s;
     byStudent.set(s.studentId, w);
   }
   return byStudent;
@@ -52,7 +66,7 @@ export function scoreWork(test, work) {
   const grades = [];
   let score = 0, graded = 0, missingPage = false;
   for (let n = 1; n <= count; n++) {
-    const sheet = work.pages[pageOfQuestion(test.kind, n)];
+    const sheet = sheetFor(test, work, n);
     if (!sheet) { missingPage = true; grades.push(null); continue; }
     const v = gradeValue(sheet, n);
     grades.push(v);
@@ -81,9 +95,9 @@ export function testReport({ test, sheets, students, group = '' }) {
 
   // разбор вопросов
   const questions = test.questions.map((q, i) => {
-    const n = i + 1, st = { n, text: q.text, key: q.key, right: 0, half: 0, wrong: 0, empty: 0, todo: 0 };
+    const n = i + 1, st = { n, text: q.text, key: q.key, keyImage: !!q.keyImage, image: !!q.image, right: 0, half: 0, wrong: 0, empty: 0, todo: 0 };
     for (const r of rows) {
-      const sheet = r.work.pages[pageOfQuestion(test.kind, n)];
+      const sheet = sheetFor(test, r.work, n);
       if (!sheet) continue;
       st[answerState(sheet, n)]++;
     }

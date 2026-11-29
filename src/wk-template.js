@@ -12,8 +12,23 @@ import { PAGE, MARKERS, VERSION_CODE, BUBBLE_R } from './template.js';
 export { PAGE, MARKERS, BUBBLE_R };
 
 // Номер версии в коде внизу листа: по нему приложение отличает недельный бланк от ЕНТ и страницы друг от друга.
+// 20–22 — первые бланки (жёсткая раскладка, читаются по-прежнему).
+// 31–39 / 41–49 — гибкая раскладка (buildLayout): гуманитарный / задачи, последняя цифра — номер страницы.
 export const WK_VERSIONS = { gum: 20, est1: 21, est2: 22 };
-export const WK_READABLE = Object.values(WK_VERSIONS);
+export const WK_DYN = { gum: 30, est: 40 };
+export const WK_MAX_PAGES = 9;
+const dynVersions = base => Array.from({ length: WK_MAX_PAGES }, (_, i) => base + i + 1);
+export const WK_READABLE = [...Object.values(WK_VERSIONS), ...dynVersions(WK_DYN.gum), ...dynVersions(WK_DYN.est)];
+export const isLegacyVersion = v => Object.values(WK_VERSIONS).includes(v);
+/** Вид бланка и номер страницы по версии. */
+export function versionInfo(v) {
+  if (v === WK_VERSIONS.gum) return { kind: 'gum', page: 1, legacy: true };
+  if (v === WK_VERSIONS.est1) return { kind: 'est', page: 1, legacy: true };
+  if (v === WK_VERSIONS.est2) return { kind: 'est', page: 2, legacy: true };
+  if (v > WK_DYN.gum && v <= WK_DYN.gum + WK_MAX_PAGES) return { kind: 'gum', page: v - WK_DYN.gum, legacy: false };
+  if (v > WK_DYN.est && v <= WK_DYN.est + WK_MAX_PAGES) return { kind: 'est', page: v - WK_DYN.est, legacy: false };
+  return null;
+}
 export const WK_MAX_Q = 10;
 export const EST_PAGE1_Q = 4;           // ЕСТ: на 1-й странице вопросы 1–4
 
@@ -140,3 +155,84 @@ export const idBubbles = layout => layout.student.id.rows.flatMap(r => r.bubbles
 export const inkArea = a => ({ x0: a.x + 1.2, y0: a.y + 1.2, x1: a.x + a.w - 1.2, y1: a.y + a.h - 1.2 });
 
 export const FOOTER_Y = 280.6;
+
+// ---------- Гибкая раскладка (вопросы с рисунками) ----------
+// Зависит только от вида бланка, наличия текста у вопроса и размера его рисунка — не от самого текста:
+// поправка опечатки в вопросе не сдвигает поля, и уже напечатанные бланки читаются.
+// Высота рисунка ограничена так, чтобы на страницу помещалось хотя бы 2 вопроса: 10 вопросов — не больше 6 страниц.
+export const IMG_MAX_H = { gum: 90, est: 75 };
+const FLOW = { firstTop: { gum: 72, est: 74 }, nextTop: 42, bottom: 275, gridMin: 18 };
+/** Шапка ученика: на 1-й странице полная, дальше — компактная (ФИО и ID). */
+export const headerFor = page => (page === 1 ? STUDENT_BLOCK : LAYOUTS[WK_VERSIONS.est2].student);
+
+function imageBox(q, kind) {
+  const img = q.image;
+  if (!img || !(img.w > 0) || !(img.h > 0)) return null;
+  const k = Math.min(1, (X1 - TEXT_X) / img.w, IMG_MAX_H[kind] / img.h);
+  return { w: +(img.w * k).toFixed(2), h: +(img.h * k).toFixed(2) };
+}
+
+/** Высоты частей вопроса (мм) без учёта места на странице. */
+function slotParts(kind, q) {
+  const textH = q.text ? (kind === 'est' ? 9.2 : 9) : 1;
+  const img = imageBox(q, kind);
+  const imgH = img ? img.h + 1.5 : 0;
+  const fixed = kind === 'est' ? textH + imgH + FLOW.gridMin + 1.4 + 8.6 + 1.6 : textH + imgH + 10 + 1.2;
+  return { textH, img, imgH, fixed };
+}
+
+function placeSlot(kind, n, top, parts, gridH) {
+  const s = { n, top, badge: { x: X0, y: top + 0.6, size: 7 }, text: { x: TEXT_X, y: top + 3.4, w: X1 - TEXT_X, h: 8.4 } };
+  let y = top + parts.textH;
+  if (parts.img) { s.image = { x: TEXT_X, y: y + 0.3, w: parts.img.w, h: parts.img.h }; y += parts.imgH; }
+  if (kind === 'est') {
+    s.grid = { x: TEXT_X, y, w: X1 - TEXT_X, h: gridH };
+    s.answer = { x: 58, y: y + gridH + 1.4, w: X1 - 58, h: 8.6 };
+    s.answerLabel = { x: TEXT_X, y: s.answer.y + s.answer.h / 2 };
+    s.crop = { x0: s.answer.x - 2, y0: s.answer.y - 1.6, x1: X1 + 2, y1: s.answer.y + s.answer.h + 1.2 };
+    s.solutionCrop = { x0: s.grid.x - 1, y0: s.grid.y - 1, x1: X1 + 1, y1: s.grid.y + s.grid.h + 1 };
+    s.bottom = s.answer.y + s.answer.h + 1.6;
+  } else {
+    s.answer = { x: TEXT_X, y, w: X1 - TEXT_X, h: 10 };
+    s.crop = { x0: TEXT_X - 2, y0: s.answer.y - 1.8, x1: X1 + 2, y1: s.answer.y + s.answer.h + 1.2 };
+    s.bottom = s.answer.y + s.answer.h + 1.2;
+  }
+  return s;
+}
+
+/**
+ * Раскладка бланка теста по страницам.
+ * @param {{kind, questions: [{text, image?: {w, h}}]}} test
+ * @returns {{ pages: [{ kind, page, pages, version, student, slots }] }}
+ */
+export function buildLayout(test) {
+  const kind = test.kind === 'est' ? 'est' : 'gum';
+  const qs = test.questions.slice(0, WK_MAX_Q);
+  const groups = [];               // номера вопросов по страницам
+  let page = [], top = FLOW.firstTop[kind];
+  qs.forEach((q, i) => {
+    const parts = slotParts(kind, q);
+    if (page.length && top + parts.fixed > FLOW.bottom) { groups.push(page); page = []; top = FLOW.nextTop; }
+    page.push(i);
+    top += parts.fixed;
+  });
+  if (page.length) groups.push(page);
+  const pages = groups.slice(0, WK_MAX_PAGES).map((idx, p) => {
+    const start = p === 0 ? FLOW.firstTop[kind] : FLOW.nextTop;
+    const parts = idx.map(i => slotParts(kind, qs[i]));
+    const used = parts.reduce((a, x) => a + x.fixed, 0);
+    // в бланке для задач свободное место страницы делится поровну на клетки для решения
+    const extra = kind === 'est' ? Math.max(0, FLOW.bottom - start - used) / idx.length : 0;
+    let y = start;
+    const slots = idx.map((i, j) => { const s = placeSlot(kind, i + 1, y, parts[j], FLOW.gridMin + extra); y = s.bottom; return s; });
+    return { kind, page: p + 1, version: WK_DYN[kind] + p + 1, student: headerFor(p + 1), slots };
+  });
+  pages.forEach(pg => { pg.pages = pages.length; });
+  return { pages };
+}
+
+/** Подпись раскладки: если она поменялась после печати, напечатанные бланки уже не совпадут. */
+export function layoutSignature(test) {
+  const kind = test.kind === 'est' ? 'est' : 'gum';
+  return JSON.stringify([kind, test.questions.slice(0, WK_MAX_Q).map(q => [q.text ? 1 : 0, imageBox(q, kind)?.w ?? 0, imageBox(q, kind)?.h ?? 0])]);
+}

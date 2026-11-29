@@ -11,7 +11,7 @@ const L = {
     n: '№', question: 'Сұрақ', key: 'Кілт', right: 'Дұрыс', half: 'Жартылай', wrong: 'Қате', empty: 'Бос', done: 'Орындалуы, %',
     lead: 'Ең қиын сұрақтан бастап. Дұрыс — 1 балл, жартылай — 0,5.', subject: 'Пән', week: 'Апта', avg: 'Орташа, %',
     tests: 'Тест саны', weakest: 'Ең әлсіз пән', reason: 'Себебі', low: `орташа ${RISK_PCT}%-дан төмен`, drop: `${RISK_DROP}+ пунктке төмендеді`,
-    title: 'Апталық тест', school: 'Апталық тесттер: мектеп бойынша жиынтық',
+    picture: '[сурет]', title: 'Апталық тест', school: 'Апталық тесттер: мектеп бойынша жиынтық',
     bands: `Баға: 5 — ${GRADE_BANDS[0].min}% бастап, 4 — ${GRADE_BANDS[1].min}%, 3 — ${GRADE_BANDS[2].min}%`, all: 'Барлығы', date: 'Күні', topic: 'Тақырып',
   },
   ru: {
@@ -22,7 +22,7 @@ const L = {
     n: '№', question: 'Вопрос', key: 'Ключ', right: 'Верно', half: 'Частично', wrong: 'Неверно', empty: 'Пусто', done: 'Выполнение, %',
     lead: 'От самого трудного вопроса. Верно — 1 балл, частично — 0,5.', subject: 'Предмет', week: 'Неделя', avg: 'Среднее, %',
     tests: 'Тестов', weakest: 'Слабый предмет', reason: 'Причина', low: `средний ниже ${RISK_PCT}%`, drop: `падение на ${RISK_DROP}+ пунктов`,
-    title: 'Еженедельный тест', school: 'Еженедельные тесты: сводка по школе',
+    picture: '[рисунок]', title: 'Еженедельный тест', school: 'Еженедельные тесты: сводка по школе',
     bands: `Оценка: 5 — от ${GRADE_BANDS[0].min}%, 4 — от ${GRADE_BANDS[1].min}%, 3 — от ${GRADE_BANDS[2].min}%`, all: 'Всего', date: 'Дата', topic: 'Тема',
   },
 };
@@ -82,7 +82,7 @@ export function buildTestWorkbook(ExcelJS, report, { test, lang = 'ru' }) {
   title(wq, head, T.lead);
   header(wq, [T.n, T.question, T.key, T.right, T.half, T.wrong, T.empty, T.done]);
   for (const q of [...report.questions].sort((a, b) => (a.pct ?? 101) - (b.pct ?? 101))) {
-    const row = wq.addRow([q.n, q.text, q.key, q.right, q.half, q.wrong, q.empty, q.pct ?? '']);
+    const row = wq.addRow([q.n, q.text || T.picture, q.key || (q.keyImage ? T.picture : ''), q.right, q.half, q.wrong, q.empty, q.pct ?? '']);
     row.getCell(8).fill = pctFill(q.pct);
     row.getCell(2).alignment = { wrapText: true, vertical: 'top' };
   }

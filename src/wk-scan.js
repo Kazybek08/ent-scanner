@@ -1,7 +1,7 @@
 // Сканирование недельного теста: фото или PDF → находим бланк, код теста, ID ученика →
 // вырезаем каждое поле ответа (и решение у ЕСТ) и сохраняем. Совсем пустые поля сразу получают 0.
 import { recognizeWeekly } from './wk-omr.js';
-import { LAYOUTS } from './wk-template.js';
+import { buildLayout, versionInfo } from './wk-template.js';
 import { imageFileToCanvas, pdfFileToCanvases, canvasToImageData, compressCanvas, downscaleCanvas } from './image-input.js';
 import { cropSheet } from './crop.js';
 import { t } from './i18n.js';
@@ -59,9 +59,16 @@ const toJpeg = (canvas, q = 0.72) => new Promise(r => canvas.toBlob(r, 'image/jp
 async function handle(activeId, big, label) {
   const small = downscaleCanvas(big);
   const scale = big.width / small.width;
-  const res = recognizeWeekly(canvasToImageData(small));
   const tests = await db.all('wtests');
   const active = tests.find(x => x.id === activeId);
+  // где поля ответов на гибком бланке — по раскладке того теста, чей код напечатан на листе
+  const layoutFor = (code, version) => {
+    const tt = code !== null ? tests.find(x => x.code === code) : active;
+    if (!tt) return { error: 'unknownTest' };
+    if (tt.kind !== versionInfo(version)?.kind) return { error: 'kind' };
+    return buildLayout(tt).pages.find(p => p.version === version) ?? { error: 'pageMissing' };
+  };
+  const res = recognizeWeekly(canvasToImageData(small), { layoutFor });
   let test = active, note = null;
   const flags = [...(res.flags ?? [])];
   let error = res.ok ? null : res.error;
@@ -78,12 +85,13 @@ async function handle(activeId, big, label) {
     id: uid(), testId: test.id, createdAt: Date.now(), label,
     ok: res.ok && !error, error, version: res.version ?? null, page: res.page ?? null, code: res.code ?? null,
     studentId: res.studentId ?? null, studentIdRaw: res.studentIdRaw ?? null,
+    ns: (res.ns ?? []).filter(n => n <= test.questions.length),          // какие вопросы на этой странице
     flags, warnings: res.warnings ?? [], ink: res.ink ?? {}, auto: {}, grades: {}, crops: {}, solutions: {},
     ms: res.ms,
   };
   if (rec.ok) {
     const data = canvasToImageData(big);
-    for (const s of LAYOUTS[res.version].slots) {
+    for (const s of res.slots) {
       if (s.n > test.questions.length) continue;
       // только написанное: от начала поля до правого края надписи (+ запас), но не уже 70 мм —
       // так на телефоне короткий ответ показывается крупно
@@ -97,7 +105,7 @@ async function handle(activeId, big, label) {
     // оценки учителя переносятся, чтобы не проверять заново
     if (rec.studentId) {
       const prev = (await db.byIndex('wsheets', 'testId', test.id))
-        .filter(x => x.ok && x.studentId === rec.studentId && x.page === rec.page)
+        .filter(x => x.ok && x.studentId === rec.studentId && x.page === rec.page && x.version === rec.version)
         .sort((a, b) => b.createdAt - a.createdAt)[0];
       if (prev?.grades) rec.grades = { ...prev.grades };
     }
@@ -116,7 +124,7 @@ function setStatus(text, warn = false) {
 }
 
 // ---------- Список отсканированных листов ----------
-const ERR = { markers: 'scan.err.markers', orientation: 'scan.err.orientation', version: 'wk.err.version', unknownTest: 'wk.err.unknownTest', kind: 'wk.err.kind' };
+const ERR = { markers: 'scan.err.markers', orientation: 'scan.err.orientation', version: 'wk.err.version', unknownTest: 'wk.err.unknownTest', kind: 'wk.err.kind', pageMissing: 'wk.err.pageMissing' };
 
 let token = 0;
 export async function renderWeeklyScan() {

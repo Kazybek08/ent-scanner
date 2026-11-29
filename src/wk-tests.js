@@ -4,7 +4,8 @@ import { t, getLang } from './i18n.js';
 import { $, el, fmtDate, today, loadFonts, saveBlob, confirmAsk, shareOrSave } from './util.js';
 import { readDocx } from './wk-docx.js';
 import { WK_SUBJECTS, subjectLabel, defaultKind } from './wk-subjects.js';
-import { WK_MAX_Q } from './wk-template.js';
+import { WK_MAX_Q, layoutSignature } from './wk-template.js';
+import { renderMedia, imageFromFile, pdfImage } from './wk-images.js';
 import { nextTestCode, parseNumbered, testReport, byTime } from './wk-scoring.js';
 import { buildWeeklyPdf } from './wk-sheet-pdf.js';
 import { openForm } from './form.js';
@@ -113,21 +114,39 @@ async function importWord(file) {
 }
 
 function wordReport(r) {
-  const keys = r.questions.filter(q => q.key).length;
-  const lines = [t('wk.word.loaded', { n: r.questions.length, k: keys })];
+  const keys = r.questions.filter(q => q.key && !q.keyImage).length;
+  const keys2 = r.questions.filter(q => q.keyImage).length;
+  const pics = r.questions.filter(q => q.image).length;
+  const lines = [t('wk.word.loaded', { n: r.questions.length, k: keys + keys2 })];
+  if (pics) lines.push(t('wk.word.pictures', { n: pics }));
   for (const w of r.warnings) {
     if (w.code === 'tooMany') lines.push(t('wk.word.tooMany', { n: w.n, max: WK_MAX_Q }));
     else if (w.code === 'noKey') lines.push(t('wk.word.noKey', { list: w.list.join(', ') }));
     else if (w.code === 'noKeys') lines.push(t('wk.word.noKeys'));
     else if (w.code === 'noText') lines.push(t('wk.word.noText', { list: w.list.join(', ') }));
+    else if (w.code === 'badMedia') lines.push(t('wk.word.badMedia', { list: w.list.join(', ') }));
   }
   lines.push(t('wk.word.check'));
   return lines.join(' ');
 }
 
 /** Вопросы и ключи из Word заменяют текущие; шапка (предмет, неделя…) — только то, что нашлось в файле. */
-function applyImport(result, fresh) {
-  draft.questions = result.questions.map(q => ({ ...q }));
+async function applyImport(result, fresh) {
+  const msg = $('#wkEditMsg');
+  if (result.questions.some(q => q.media?.length || q.keyMedia?.length)) { msg.classList.remove('error'); msg.textContent = t('wk.word.drawing'); }
+  // рисунки из Word → готовые картинки; то, что нарисовать не удалось, отмечается в отчёте
+  const bad = new Set(result.warnings.find(w => w.code === 'badMedia')?.list ?? []);
+  const questions = [];
+  for (const [i, q] of result.questions.entries()) {
+    const image = await renderMedia(q.media, result.files ?? {});
+    const keyImage = await renderMedia(q.keyMedia, result.files ?? {});
+    if ((image && !image.ok) || (keyImage && !keyImage.ok)) bad.add(i + 1);
+    questions.push({ text: q.text, key: q.key, image: image && { blob: image.blob, w: image.w, h: image.h }, keyImage: keyImage && { blob: keyImage.blob, w: keyImage.w, h: keyImage.h } });
+  }
+  result.questions = questions;
+  result.warnings = result.warnings.filter(w => w.code !== 'badMedia');
+  if (bad.size) result.warnings.push({ code: 'badMedia', list: [...bad].sort((a, b) => a - b) });
+  draft.questions = questions;
   const i = result.info;
   if (i.subject) { draft.subject = i.subject; draft.kind = i.kind; }
   if (i.week) draft.week = i.week;
@@ -137,7 +156,6 @@ function applyImport(result, fresh) {
   if (fresh) draft.lang = /[әғқңөұүһі]/i.test(draft.questions.map(q => q.text).join(' ')) ? 'kk' : 'ru';
   fillHead();
   drawRows();
-  const msg = $('#wkEditMsg');
   msg.classList.toggle('error', result.warnings.some(w => w.code !== 'skipped'));
   msg.textContent = wordReport(result);
   msg.scrollIntoView?.({ block: 'nearest' });
@@ -223,15 +241,51 @@ function readHead() {
   draft.groups = [...document.querySelectorAll('#wkGroups .chip[aria-pressed=true]')].map(b => b.textContent);
 }
 
+let rowUrls = [];
+
+/** Выбор картинки с телефона (галерея, скриншот, фото). */
+function pickImage(onPicked) {
+  const inp = el('input', { type: 'file', accept: 'image/*', class: 'visually-hidden' });
+  inp.addEventListener('change', async () => {
+    const file = inp.files[0];
+    inp.remove();
+    if (!file) return;
+    try { onPicked(await imageFromFile(file)); }
+    catch (e) { console.error(e); openForm({ title: t('wk.img.title'), message: t('wk.img.cantRead'), submit: t('form.ok'), onSubmit: () => null }); }
+  });
+  document.body.append(inp);
+  inp.click();
+}
+
+/** Картинка вопроса или ответа в редакторе: превью, «Заменить», «Убрать»; без картинки — «+ Рисунок». */
+function imageBlock(q, i, field) {
+  const img = q[field];
+  const set = v => { readRows(); draft.questions[i][field] = v; drawRows(); };
+  const addLabel = field === 'image' ? t('wk.img.add') : t('wk.img.addKey');
+  if (!img) return el('button', { type: 'button', class: 'btn-link wk-img-add', text: addLabel, onclick: () => pickImage(set) });
+  const url = URL.createObjectURL(img.blob);
+  rowUrls.push(url);
+  return el('div', { class: `wk-img${field === 'keyImage' ? ' key' : ''}` },
+    el('img', { src: url, alt: field === 'image' ? t('wk.img.q', { n: i + 1 }) : t('wk.img.key', { n: i + 1 }) }),
+    el('div', { class: 'wk-img-bar' },
+      el('span', { class: 'row-sub', text: field === 'image' ? t('wk.img.size', { w: Math.round(img.w), h: Math.round(img.h) }) : t('wk.img.keyNote') }),
+      el('button', { type: 'button', class: 'btn-link', text: t('wk.img.replace'), onclick: () => pickImage(set) }),
+      el('button', { type: 'button', class: 'btn-link danger-link', text: t('wk.img.remove'), onclick: () => set(null) })));
+}
+
 function drawRows() {
   const box = $('#wkQuestions');
   box.textContent = '';
+  rowUrls.forEach(u => URL.revokeObjectURL(u));
+  rowUrls = [];
   draft.questions.forEach((q, i) => {
     box.append(el('div', { class: 'wk-q' },
       el('span', { class: 'wk-q-n', text: String(i + 1) }),
       el('div', { class: 'wk-q-body' },
         el('textarea', { class: 'wk-q-text', rows: '2', 'data-i': i, placeholder: t('wk.qText'), 'aria-label': `${t('wk.qText')} ${i + 1}` }, q.text),
-        el('input', { class: 'wk-q-key', 'data-i': i, value: q.key, placeholder: t('wk.qKey'), 'aria-label': `${t('wk.qKey')} ${i + 1}`, autocomplete: 'off' })),
+        imageBlock(q, i, 'image'),
+        el('input', { class: 'wk-q-key', 'data-i': i, value: q.key, placeholder: t('wk.qKey'), 'aria-label': `${t('wk.qKey')} ${i + 1}`, autocomplete: 'off' }),
+        imageBlock(q, i, 'keyImage')),
       el('button', { type: 'button', class: 'icon-btn wk-q-del', 'aria-label': t('wk.qDelete'), onclick: () => { readRows(); draft.questions.splice(i, 1); drawRows(); } },
         svgX()),
     ));
@@ -277,16 +331,16 @@ async function saveEditor() {
   const msg = $('#wkEditMsg');
   const subjSel = $('#wkSubject').value;
   const subject = subjSel === '_other' ? $('#wkSubjectOther').value.trim() : subjSel;
-  const questions = draft.questions.map(q => ({ text: q.text.replace(/\s+/g, ' ').trim(), key: q.key.trim() }));
-  while (questions.length && !questions.at(-1).text && !questions.at(-1).key) questions.pop();
+  const questions = draft.questions.map(q => ({ text: q.text.replace(/\s+/g, ' ').trim(), key: q.key.trim(), image: q.image ?? null, keyImage: q.keyImage ?? null }));
+  while (questions.length && !questions.at(-1).text && !questions.at(-1).key && !questions.at(-1).image && !questions.at(-1).keyImage) questions.pop();
   const problems = [];
   if (!subject) problems.push(t('wk.err.subject'));
   if (!questions.length) problems.push(t('wk.err.noQ'));
-  questions.forEach((q, i) => { if (!q.text) problems.push(t('wk.err.qText', { n: i + 1 })); });
+  questions.forEach((q, i) => { if (!q.text && !q.image) problems.push(t('wk.err.qText', { n: i + 1 })); });
   const week = $('#wkWeek').value.trim();
   if (week && !/^\d{1,3}$/.test(week)) problems.push(t('wk.err.week'));
   if (problems.length) { msg.textContent = problems.join(' '); msg.classList.add('error'); return; }
-  const noKey = questions.map((q, i) => (q.key ? null : i + 1)).filter(Boolean);
+  const noKey = questions.map((q, i) => (q.key || q.keyImage ? null : i + 1)).filter(Boolean);
 
   const tests = await db.all('wtests');
   const rec = {
@@ -306,6 +360,8 @@ async function saveEditor() {
   draft = rec;
   msg.classList.toggle('error', false);
   msg.textContent = noKey.length ? t('wk.savedNoKey', { list: noKey.join(', ') }) : t('wk.saved');
+  // уже печатали, а места полей изменились (добавили или убрали рисунок, вопрос) — старые бланки не подойдут
+  if (rec.printedSig && rec.printedSig !== layoutSignature(rec)) { msg.textContent += ` ${t('wk.reprint')}`; msg.classList.add('error'); }
   $('#wkEditTitle').textContent = `${testTitle(rec)} · ${t('wk.code', { n: rec.code })}`;
   $('#wkEditDelete').hidden = false;
 }
@@ -354,7 +410,12 @@ async function printTest(test, group) {
       ? (await db.all('students')).filter(s => s.group === group && s.status !== 'left').sort((a, b) => collator.compare(a.name, b.name))
       : [];
     const [fonts, logo, center] = await Promise.all([loadFonts(), getSetting('logo', null), getSetting('wkCenter', '')]);
-    const { doc, cut } = buildWeeklyPdf({ jsPDF: window.jspdf.jsPDF, fonts, test, students, center, logo: logo?.data ? logo : null });
+    const images = {};
+    for (const [i, q] of test.questions.entries()) if (q.image) images[i + 1] = await pdfImage(q.image);
+    const { doc, cut } = buildWeeklyPdf({ jsPDF: window.jspdf.jsPDF, fonts, test, students, center, logo: logo?.data ? logo : null, images });
+    // запоминаем раскладку напечатанного бланка: если потом её изменить, приложение предупредит
+    const sig = layoutSignature(test);
+    if (test.printedSig !== sig) { test.printedSig = sig; await db.put('wtests', test); }
     const name = `${t('wk.file')}-${test.week ?? ''}-${subjectLabel(test.subject, getLang())}${group ? `-${group}` : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ');
     saveBlob(doc.output('blob'), name);
     status.textContent = t('print.ready') + (cut.length ? ` ${t('wk.cutWarn', { list: cut.join(', ') })}` : '');

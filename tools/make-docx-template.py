@@ -57,7 +57,7 @@ def build(info=None, questions=None, rows=10):
     for kk, ru in [
         ('Тек кестелерді толтырыңыз: бір жол — бір сұрақ (10-нан көп емес).', 'Заполните только таблицы: одна строка — один вопрос (не больше 10).'),
         ('«Жауабы» — дұрыс жауап, бланкке шықпайды, тексеруде мұғалімге көрінеді.', '«Ответ» — правильный ответ, на бланк не печатается, виден учителю при проверке.'),
-        ('Бос жолдарды қалдыра беріңіз. Бағандарды өшірмеңіз, суреттер бланкке шықпайды.', 'Пустые строки можно оставить. Колонки не удаляйте, картинки на бланк не попадут.'),
+        ('Суретті, графикті, формуланы сұрақ ұяшығына қойыңыз — бланкке басылады. Бос жолдарды қалдыра беріңіз.', 'Рисунок, график, формулу вставьте в ячейку вопроса — они напечатаются на бланке. Пустые строки можно оставить.'),
     ]:
         p = doc.add_paragraph(style='List Bullet')
         a = p.add_run(kk + ' '); a.font.size = Pt(9.5)
@@ -110,4 +110,17 @@ if __name__ == '__main__':
     for i, s in enumerate(['Өзбек', 'Бердібек', 'Жаса'], 1):
         d.add_paragraph(f'{i}) {s}')
     d.save(os.path.join(ROOT, 'tests', 'fixtures', 'weekly-plain.docx'))
+    # пример с рисунками: вопрос-картинка без текста и вопрос «текст + рисунок»
+    from PIL import Image, ImageDraw
+    import io
+    png = io.BytesIO()
+    im = Image.new('RGB', (400, 120), 'white'); dr = ImageDraw.Draw(im)
+    dr.rectangle((20, 20, 380, 100), outline='black', width=3); dr.line((20, 100, 380, 20), fill='black', width=3)
+    im.save(png, 'PNG')
+    pic = build({'subject': 'Физика'}, [('Суретке қараңыз:', '10 Н'), ('', 'ж')])
+    tbl = pic.tables[1]
+    for r in (1, 2):
+        png.seek(0)
+        tbl.cell(r, 1).paragraphs[-1].add_run().add_picture(png, width=Cm(8))
+    pic.save(os.path.join(ROOT, 'tests', 'fixtures', 'weekly-picture.docx'))
     print('ok')

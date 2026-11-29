@@ -5,9 +5,11 @@ import { rng } from './synth.mjs';
 
 const K = 6;   // пикселей на мм у «листа»
 
-function drawPage({ version, code, id = '0412', idStyle = {}, written = {}, seed = 1 }) {
+function drawPage({ version, code, id = '0412', idStyle = {}, written = {}, seed = 1, layout: given = null }) {
   const R = rng(seed);
-  const layout = LAYOUTS[version];
+  // гибкая раскладка: страница из buildLayout (её version — код на листе); иначе — старые бланки 20–22
+  const layout = given ?? LAYOUTS[version];
+  version = given ? given.version : version;
   const W = Math.round(PAGE.w * K), Hh = Math.round(PAGE.h * K);
   const p = new Float32Array(W * Hh).fill(245);
   const put = (x, y, v) => { if (x >= 0 && y >= 0 && x < W && y < Hh) { const i = y * W + x; if (v < p[i]) p[i] = v; } };
@@ -58,6 +60,7 @@ function drawPage({ version, code, id = '0412', idStyle = {}, written = {}, seed
       frame(s.grid.x, s.grid.y, s.grid.w, s.grid.h, 70);
       rect(s.answerLabel.x, s.answerLabel.y - 1.2, 25, 2.4, 25);
     }
+    if (s.image) { frame(s.image.x, s.image.y, s.image.w, s.image.h, 40, 0.4); for (let y = s.image.y + 3; y < s.image.y + s.image.h - 2; y += 4) rect(s.image.x + 3, y, s.image.w - 6, 1.2, 50); }
     frame(s.answer.x, s.answer.y, s.answer.w, s.answer.h, 60, 0.45);
     const wr = written[s.n];
     if (!wr) continue;

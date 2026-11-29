@@ -3,7 +3,7 @@
 // Работает и в браузере, и в Node (для проверки): jsPDF и шрифты передаются снаружи.
 
 import {
-  PAGE, MARKERS, BUBBLE_R, LAYOUTS, X0, X1, CODE_CELLS, codeBits, versionCells, pagesFor, FOOTER_Y,
+  PAGE, MARKERS, BUBBLE_R, X0, X1, CODE_CELLS, codeBits, versionCells, buildLayout, FOOTER_Y,
 } from './wk-template.js';
 import { subjectLabel } from './wk-subjects.js';
 
@@ -62,28 +62,29 @@ export function newDoc(jsPDF, fonts) {
  * @param {{regular,bold}} o.fonts
  * @param {object} o.test        { code, kind, subject, week, date, topic, questions: [{text}] }
  * @param {Array} [o.students]   именные бланки: [{ id, name, group }]; пусто — один чистый бланк
+ * @param {object} [o.images]    рисунки вопросов: { [номер]: { data: Uint8Array, format: 'PNG'|'JPEG' } }
  * @param {string} [o.center]    название центра в шапке
  * @param {object} [o.logo]      { data, format, w, h }
  * @returns {{doc, cut: number[]}} cut — номера вопросов, текст которых пришлось обрезать
  */
-export function buildWeeklyPdf({ jsPDF, fonts, test, students = [], center = '', logo = null }) {
+export function buildWeeklyPdf({ jsPDF, fonts, test, students = [], center = '', logo = null, images = {} }) {
   const doc = newDoc(jsPDF, fonts);
   doc.setProperties({ title: `Апталық тест · ${subjectLabel(test.subject, test.lang)} · ${test.week}` });
-  const versions = pagesFor(test.kind, test.questions.length);
+  const { pages } = buildLayout(test);
   const people = students.length ? students : [null];
   const cut = new Set();
   let first = true;
   for (const st of people) {
-    versions.forEach((v, i) => {
+    for (const page of pages) {
       if (!first) doc.addPage();
       first = false;
-      drawPage(doc, { layout: LAYOUTS[v], test, student: st, center, logo, pageNo: i + 1, pageCount: versions.length, cut });
-    });
+      drawPage(doc, { layout: page, test, student: st, center, logo, pageNo: page.page, pageCount: pages.length, cut, images });
+    }
   }
   return { doc, cut: [...cut].sort((a, b) => a - b) };
 }
 
-function drawPage(doc, { layout, test, student, center, logo, pageNo, pageCount, cut }) {
+function drawPage(doc, { layout, test, student, center, logo, pageNo, pageCount, cut, images = {} }) {
   const font = (size, style = 'normal', color = INK) => {
     doc.setFont('DejaVu', style);
     doc.setFontSize(size);
@@ -178,11 +179,19 @@ function drawPage(doc, { layout, test, student, center, logo, pageNo, pageCount,
     font(s.n >= 10 ? 8.5 : 10, 'bold', NAVY);
     doc.text(String(s.n), s.badge.x + s.badge.size / 2, s.badge.y + s.badge.size / 2 + 0.2, { align: 'center', baseline: 'middle' });
     // текст вопроса
-    font(8.8);
-    const fit = fitQuestion(doc, q.text, s.text.w);
-    if (fit.cut) cut.add(s.n);
-    font(fit.size);
-    fit.lines.forEach((line, i) => doc.text(line, s.text.x, s.text.y + i * fit.lh));
+    if (q.text) {
+      font(8.8);
+      const fit = fitQuestion(doc, q.text, s.text.w);
+      if (fit.cut) cut.add(s.n);
+      font(fit.size);
+      fit.lines.forEach((line, i) => doc.text(line, s.text.x, s.text.y + i * fit.lh));
+    }
+    // рисунок вопроса (место под него раскладка уже оставила)
+    if (s.image) {
+      const img = images[s.n];
+      if (img?.data) doc.addImage(img.data, img.format || 'PNG', s.image.x, s.image.y, s.image.w, s.image.h, `q${s.n}`, 'FAST');
+      else { doc.setDrawColor(SOFT); doc.setLineWidth(0.3); doc.rect(s.image.x, s.image.y, s.image.w, s.image.h); }
+    }
     // поле для решения в клетку (ЕСТ)
     if (s.grid) {
       const g = s.grid;

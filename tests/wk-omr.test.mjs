@@ -47,3 +47,25 @@ test('недельный бланк не принимается за бланк 
   const img = wkPhoto({ version: WK_VERSIONS.gum, code: 2, seed: 9 });
   assert.equal(recognize(img).error, 'version');
 });
+
+test('гибкая раскладка с рисунками: страницы по коду, поля ответов там, где у этого теста', async () => {
+  const { buildLayout } = await import('../src/wk-template.js');
+  const test = { code: 77, kind: 'gum', questions: Array.from({ length: 10 }, (_, i) => ({ text: i % 3 ? 'Сұрақ' : '', image: i % 3 ? null : { w: 125, h: 30 } })) };
+  const { pages } = buildLayout(test);
+  assert.ok(pages.length >= 2, `страниц: ${pages.length}`);
+  const layoutFor = (code, version) => (code === 77 ? pages.find(p => p.version === version) ?? { error: 'kind' } : { error: 'unknownTest' });
+  for (const [i, page] of pages.entries()) {
+    const ns = page.slots.map(s => s.n);
+    const written = Object.fromEntries(ns.slice(1).map(n => [n, 4]));         // первое поле страницы пустое
+    const r = recognizeWeekly(wkPhoto({ layout: page, code: 77, id: '0305', written, seed: 20 + i, upside: i === 1 }), { layoutFor });
+    assert.ok(r.ok, r.error);
+    assert.equal(r.page, i + 1);
+    assert.deepEqual(r.ns, ns);
+    assert.equal(r.studentId, '0305');
+    assert.deepEqual(r.empty, [ns[0]]);
+  }
+  const lost = recognizeWeekly(wkPhoto({ layout: pages[0], code: 78, seed: 30 }), { layoutFor });
+  assert.equal(lost.ok, false);
+  assert.equal(lost.error, 'unknownTest');
+  assert.equal(lost.studentId, '0412');            // ID всё равно прочитан — можно подсказать учителю
+});

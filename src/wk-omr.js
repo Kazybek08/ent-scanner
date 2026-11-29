@@ -4,7 +4,7 @@
 // Работает и в браузере, и в Node (для автотестов).
 
 import { locateSheet, bubbleInk, squareInk, classify, sample, project } from './omr.js';
-import { WK_READABLE, LAYOUTS, CODE_CELLS, decodeCode, idBubbles, inkArea } from './wk-template.js';
+import { WK_READABLE, LAYOUTS, CODE_CELLS, decodeCode, idBubbles, inkArea, versionInfo, headerFor } from './wk-template.js';
 
 // Доля «чернил» в поле ответа, ниже которой поле считаем пустым (сразу 0 баллов, учитель может поменять).
 // Короткое слово занимает ~0,4–1 % поля, одна буква или «1» — ~0,1–0,2 %. Порог с запасом: 0 баллов
@@ -62,19 +62,30 @@ function readId(norm, w, h, H, layout, flags, marks) {
 
 /**
  * @param img  RGBA (ImageData) или { width, height, gray }
- * @returns {{ok, error?, version, kind, page, code, studentId, studentIdRaw, ink, solutionInk, empty, flags, marks, H, pxPerMm, ms}}
+ * @param {object} [o]
+ * @param {Function} [o.layoutFor]  (code, version) → страница гибкой раскладки теста ({ slots, … }) или { error }.
+ *   Нужна для бланков 31–49: где поля ответов, зависит от рисунков конкретного теста.
+ * @returns {{ok, error?, version, kind, page, code, ns, studentId, studentIdRaw, ink, solutionInk, empty, flags, marks, H, pxPerMm, ms}}
  */
-export function recognizeWeekly(img) {
+export function recognizeWeekly(img, { layoutFor = null } = {}) {
   const t0 = Date.now();
   const loc = locateSheet(img, WK_READABLE);
   if (!loc.ok) return { ...loc, ms: Date.now() - t0 };
   const { norm, w, h, H, corners } = loc;
-  const layout = LAYOUTS[loc.version];
+  const info = versionInfo(loc.version);
   const flags = [], marks = [];
 
   const code = readCode(norm, w, h, H);
   if (code === null) flags.push({ kind: 'code' });
-  const id = readId(norm, w, h, H, layout, flags, marks);
+  // ID читается до того, как известен тест: шапка зависит только от номера страницы
+  const id = readId(norm, w, h, H, { student: info.legacy ? LAYOUTS[loc.version].student : headerFor(info.page) }, flags, marks);
+  const base = { version: loc.version, kind: info.kind, page: info.page, code, studentId: id.ok ? id.value : null, studentIdRaw: id.value, flags, marks, H };
+  let layout = info.legacy ? LAYOUTS[loc.version] : null;
+  if (!layout) {
+    const r = layoutFor ? layoutFor(code, loc.version) : { error: 'unknownTest' };
+    if (!r || r.error) return { ok: false, error: r?.error ?? 'unknownTest', ...base, ms: Date.now() - t0 };
+    layout = r;
+  }
 
   const ink = {}, inkRight = {}, solutionInk = {}, empty = [];
   for (const s of layout.slots) {
@@ -88,10 +99,9 @@ export function recognizeWeekly(img) {
   const warnings = [];
   if (corners.pxPerMm < 3.2) warnings.push('small');
   return {
-    ok: true, version: loc.version, kind: layout.kind, page: layout.page,
-    code, studentId: id.ok ? id.value : null, studentIdRaw: id.value,
-    ink, inkRight, solutionInk, empty, flags, marks, warnings,
-    H, pxPerMm: +corners.pxPerMm.toFixed(2), ms: Date.now() - t0,
+    ok: true, ...base, ns: layout.slots.map(s => s.n), slots: layout.slots,
+    ink, inkRight, solutionInk, empty, warnings,
+    pxPerMm: +corners.pxPerMm.toFixed(2), ms: Date.now() - t0,
   };
 }
 

@@ -119,3 +119,17 @@ test('Excel: отчёт учителя и сводка школы собираю
     assert.equal(b2.worksheets[0].getRow(5).getCell(2).value, 95);
   }
 });
+
+test('гибкий бланк: вопросы ищутся по номерам на странице (ns), старые листы — по правилу страниц', () => {
+  const T = { id: 'F', kind: 'gum', questions: q(10) };
+  const g = (from, to, v) => Object.fromEntries(Array.from({ length: to - from + 1 }, (_, i) => [from + i, v]));
+  const sheets = [
+    { ...sheet('F', '0001', 1, g(1, 7, 1)), version: 31, ns: [1, 2, 3, 4, 5, 6, 7] },
+    { ...sheet('F', '0001', 2, g(8, 10, 0.5)), version: 32, ns: [8, 9, 10] },
+    { ...sheet('F', '0002', 1, g(1, 7, 1)), version: 31, ns: [1, 2, 3, 4, 5, 6, 7] },
+  ];
+  const r = testReport({ test: T, sheets, students });
+  const a = r.rows.find(x => x.studentId === '0001'), b = r.rows.find(x => x.studentId === '0002');
+  assert.equal(a.score, 8.5); assert.equal(a.complete, true);
+  assert.equal(b.complete, false); assert.equal(b.missingPage, true);
+});

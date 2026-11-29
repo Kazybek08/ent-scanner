@@ -5,8 +5,7 @@ import { db } from './db.js';
 import { t } from './i18n.js';
 import { $, el } from './util.js';
 import { getActiveWeekly, testTitle } from './wk-tests.js';
-import { collectWork, answerState, scoreWork } from './wk-scoring.js';
-import { pageOfQuestion } from './wk-template.js';
+import { collectWork, answerState, scoreWork, sheetFor } from './wk-scoring.js';
 
 let mode = 'q';           // q — по вопросам, s — по ученикам
 let current = 1;          // номер вопроса
@@ -79,7 +78,7 @@ function draw() {
   chips.textContent = '';
   test.questions.forEach((q, i) => {
     const n = i + 1;
-    const todo = works.filter(w => answerState(w.pages[pageOfQuestion(test.kind, n)], n) === 'todo' && w.pages[pageOfQuestion(test.kind, n)]).length;
+    const todo = works.filter(w => { const s = sheetFor(test, w, n); return s && answerState(s, n) === 'todo'; }).length;
     chips.append(el('button', { type: 'button', class: `qchip${todo ? '' : ' done'}`, 'aria-pressed': String(mode === 'q' && n === current),
       onclick: () => { mode = 'q'; current = n; draw(); } }, String(n), todo ? el('small', { text: String(todo) }) : null));
   });
@@ -95,13 +94,14 @@ function draw() {
     const q = test.questions[current - 1];
     head.append(
       el('div', { class: 'row-sub', text: t('wk.qN', { n: current, total: test.questions.length }) }),
-      el('p', { class: 'wk-qtext', text: q.text }),
-      el('p', { class: 'wk-key' }, el('span', { text: `${t('wk.key')}: ` }), el('b', { text: q.key || t('wk.noKey') })),
+      q.text ? el('p', { class: 'wk-qtext', text: q.text }) : null,
+      picture(q.image, 'q-img', t('wk.img.q', { n: current })),
+      el('p', { class: 'wk-key' }, el('span', { text: `${t('wk.key')}: ` }), el('b', { text: q.key || (q.keyImage ? '' : t('wk.noKey')) })),
+      picture(q.keyImage, 'key-img', t('wk.img.key', { n: current })),
     );
-    const page = pageOfQuestion(test.kind, current);
     let shown = 0;
     for (const w of works) {
-      const sheet = w.pages[page];
+      const sheet = sheetFor(test, w, current);
       if (!sheet) continue;
       const st = answerState(sheet, current);
       if (onlyTodo && st !== 'todo') continue;
@@ -124,16 +124,24 @@ function draw() {
     head.append(el('p', { class: 'wk-total', text: t('wk.g.total', { score: sc.score, count: sc.count }) + (sc.missingPage ? ` · ${t('wk.g.noPage')}` : '') }));
     test.questions.forEach((q, i) => {
       const n = i + 1;
-      const sheet = w.pages[pageOfQuestion(test.kind, n)];
+      const sheet = sheetFor(test, w, n);
       if (!sheet) return;
       if (onlyTodo && answerState(sheet, n) !== 'todo') return;
-      list.append(card(sheet, n, `${n}. ${q.text}`, q.key));
+      list.append(card(sheet, n, `${n}. ${q.text || t('wk.img.only')}`, q.key, q));
     });
     $('#wkGradeNext').textContent = t('wk.g.nextS');
   }
 }
 
-function card(sheet, n, title, key = null) {
+/** Картинка вопроса или ключа (из Word или добавленная учителем); нажатие — крупнее. */
+function picture(img, cls, alt) {
+  if (!img?.blob) return null;
+  const u = URL.createObjectURL(img.blob);
+  urls.push(u);
+  return el('img', { class: `q-pic ${cls}`, src: u, alt, onclick: e => e.currentTarget.classList.toggle('zoom') });
+}
+
+function card(sheet, n, title, key = null, q = null) {
   const st = answerState(sheet, n);
   const li = el('li', { class: 'ans-card', 'data-state': st });
   const crop = sheet.crops?.[n];
@@ -145,7 +153,9 @@ function card(sheet, n, title, key = null) {
       onclick: () => setGrade(sheet, n, v, li) }));
   li.append(...[
     el('div', { class: 'ans-head' }, el('span', { class: 'ans-name', text: title }), label),
-    key !== null ? el('div', { class: 'row-sub wk-key-small', text: `${t('wk.key')}: ${key || t('wk.noKey')}` }) : null,
+    q ? picture(q.image, 'q-img small', t('wk.img.q', { n })) : null,
+    key !== null ? el('div', { class: 'row-sub wk-key-small', text: `${t('wk.key')}: ${key || (q?.keyImage ? '' : t('wk.noKey'))}` }) : null,
+    q ? picture(q.keyImage, 'key-img', t('wk.img.key', { n })) : null,
     url ? el('img', { class: 'ans-img', src: url, alt: t('wk.answerImg'), loading: 'lazy', onclick: e => e.currentTarget.classList.toggle('zoom') }) : el('p', { class: 'note', text: t('wk.g.noCrop') }),
   ].filter(Boolean));
   if (sheet.solutions?.[n]) {
@@ -173,7 +183,7 @@ async function setGrade(sheet, n, v, li) {
   const chip = $('#wkGradeChips').children[n - 1];
   if (chip) {
     const { test } = state;
-    const todo = [...state.works.values()].filter(w => { const s = w.pages[pageOfQuestion(test.kind, n)]; return s && answerState(s, n) === 'todo'; }).length;
+    const todo = [...state.works.values()].filter(w => { const s = sheetFor(test, w, n); return s && answerState(s, n) === 'todo'; }).length;
     chip.classList.toggle('done', !todo);
     chip.querySelector('small')?.remove();
     if (todo) chip.append(el('small', { text: String(todo) }));

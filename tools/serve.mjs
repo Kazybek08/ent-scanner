@@ -1,6 +1,6 @@
 // Простой локальный сервер для проверки на ноутбуке: npm run serve → http://localhost:8080
 import { createServer } from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, stat, writeFile, mkdir } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,6 +15,16 @@ const types = {
 };
 
 createServer(async (req, res) => {
+  // для отладки: страница может сохранить файл в out/debug/ (папка не попадает в git), например вырезку или PDF
+  if (req.method === 'POST' && req.url.startsWith('/__debug/')) {
+    const name = decodeURIComponent(req.url.slice('/__debug/'.length)).replace(/[^\w.-]+/g, '_');
+    const chunks = [];
+    for await (const c of req) chunks.push(c);
+    await mkdir(join(root, 'out', 'debug'), { recursive: true });
+    await writeFile(join(root, 'out', 'debug', name), Buffer.concat(chunks));
+    res.writeHead(204); res.end();
+    return;
+  }
   try {
     let path = decodeURIComponent(new URL(req.url, 'http://x').pathname);
     if (path.endsWith('/')) path += 'index.html';

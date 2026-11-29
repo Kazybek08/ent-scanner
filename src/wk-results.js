@@ -86,7 +86,7 @@ export async function renderWeeklyResults() {
     ql.append(el('li', { class: 'q-row' },
       el('div', { class: 'q-top' },
         el('span', { class: 'q-n', text: String(q.n) }),
-        el('span', { class: 'q-text', text: q.text }),
+        el('span', { class: 'q-text', text: q.text || t('wk.img.only') }),
         el('b', { class: `q-pct ${pctClass(q.pct)}`, text: q.pct !== null ? `${q.pct}%` : '—' })),
       el('span', { class: 'bar' }, el('i', { class: pctClass(q.pct), style: `width:${q.pct ?? 0}%` })),
       el('div', { class: 'row-sub', text: `${t('wk.key')}: ${q.key || '—'} · ${t('wk.r.qStats', { right: q.right, half: q.half, wrong: q.wrong, empty: q.empty })}${q.todo ? ` · ${t('wk.r.qTodo', { n: q.todo })}` : ''}` }),
