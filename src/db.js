@@ -1,6 +1,6 @@
 // Хранилище в памяти iPhone (IndexedDB). Всё остаётся на телефоне, без интернета и серверов.
 const NAME = 'ent-scanner';
-const VERSION = 1;
+const VERSION = 2;          // 2 — недельные тесты (wtests, wsheets)
 let dbPromise;
 
 function open() {
@@ -15,6 +15,12 @@ function open() {
         s.createIndex('testId', 'testId');
       }
       if (!db.objectStoreNames.contains('settings')) db.createObjectStore('settings', { keyPath: 'key' });
+      // недельные тесты с рукописными ответами
+      if (!db.objectStoreNames.contains('wtests')) db.createObjectStore('wtests', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('wsheets')) {
+        const s = db.createObjectStore('wsheets', { keyPath: 'id' });
+        s.createIndex('testId', 'testId');
+      }
     };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -44,7 +50,7 @@ export const db = {
   countByIndex: (store, index, value) => run(store, 'readonly', s => s.index(index).count(value)),
 };
 
-const STORES = ['students', 'tests', 'results', 'settings'];
+const STORES = ['students', 'tests', 'results', 'settings', 'wtests', 'wsheets'];
 
 /** Всё содержимое — для резервной копии. */
 export async function dumpAll() {

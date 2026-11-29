@@ -38,6 +38,10 @@ export function openForm(o) {
       }
       inputs[f.name] = () => wrap.querySelector('[aria-checked=true]')?.dataset.value;
       body.append(el('div', { class: 'field' }, el('span', { class: 'field-label', text: f.label }), wrap));
+    } else if (f.type === 'textarea') {
+      const ta = el('textarea', { id, rows: '8', class: 'form-textarea' }, f.value ?? '');
+      inputs[f.name] = () => ta.value;
+      body.append(el('div', { class: 'field' }, el('label', { class: 'field-label', for: id, text: f.label }), ta));
     } else if (f.type === 'checkbox') {
       const cb = el('input', { type: 'checkbox', id, checked: f.value || null });
       inputs[f.name] = () => cb.checked;
@@ -81,7 +85,7 @@ export function openForm(o) {
   };
   $('#formCancel').onclick = () => closeForm();
   d.showModal();
-  const first = body.querySelector('input:not([type=checkbox])');
+  const first = body.querySelector('input:not([type=checkbox]), textarea');
   if (first && !first.value) first.focus();
 }
 

@@ -11,13 +11,22 @@ import { requestPersistence, getSetting } from './db.js';
 import { initResults } from './results-screen.js';
 import { initSettings, renderSettings } from './settings-screen.js';
 import { initHomeBackup } from './home.js';
+import { initWeeklyTests, renderWeeklyList, renderWeeklyEditor, renderWeeklyPrint } from './wk-tests.js';
+import { initWeeklyScan, renderWeeklyScan } from './wk-scan.js';
+import { initWeeklyGrade, renderWeeklyGrade } from './wk-grade.js';
+import { initWeeklyResults, renderWeeklyResults, renderWeeklyStats } from './wk-results.js';
 
 const $ = sel => document.querySelector(sel);
 
 // ---------- Навигация по экранам (через #адрес) ----------
-const SCREENS = ['print', 'scan', 'students', 'tests', 'review', 'settings'];         // готовые разделы
+const SCREENS = ['print', 'scan', 'students', 'tests', 'review', 'settings',          // пробное ЕНТ
+  'weekly', 'wkedit', 'wkprint', 'wkscan', 'wkgrade', 'wkres', 'wkstats'];            // недельные тесты
 const SOON = [];
-const RENDER = { scan: renderScan, students: renderStudents, tests: renderTests, review: renderReview, settings: renderSettings };
+const RENDER = {
+  scan: renderScan, students: renderStudents, tests: renderTests, review: renderReview, settings: renderSettings,
+  weekly: renderWeeklyList, wkedit: renderWeeklyEditor, wkprint: renderWeeklyPrint, wkscan: renderWeeklyScan,
+  wkgrade: renderWeeklyGrade, wkres: renderWeeklyResults, wkstats: renderWeeklyStats,
+};
 // данные поменялись (настройки, восстановление копии) — перерисовать открытый раздел
 document.addEventListener('datachange', () => {
   const name = location.hash.slice(1) || 'home';
@@ -147,6 +156,10 @@ initEditor();
 initResults();
 initSettings();
 initHomeBackup();
+initWeeklyTests();
+initWeeklyScan();
+initWeeklyGrade();
+initWeeklyResults();
 requestPersistence();
 updateLangButtons();
 route();

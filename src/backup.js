@@ -2,7 +2,9 @@
 // Формат — JSON; фото внутри в base64. Чистые функции — покрыты автотестами.
 
 export const BACKUP_FORMAT = 1;
-const STORES = ['students', 'tests', 'results', 'settings'];
+const STORES = ['students', 'tests', 'results', 'settings', 'wtests', 'wsheets'];
+// появились позже: в старых копиях их нет — считаем пустыми
+const OPTIONAL = ['wtests', 'wsheets'];
 
 function toBase64(bytes) {
   let bin = '';
@@ -56,6 +58,7 @@ export function readBackup(text) {
   if (j.format > BACKUP_FORMAT) throw new Error('newerFormat');
   const dump = {};
   for (const s of STORES) {
+    if (j.data[s] === undefined && OPTIONAL.includes(s)) { dump[s] = []; continue; }
     if (!Array.isArray(j.data[s])) throw new Error('broken');
     dump[s] = decode(j.data[s]);
   }

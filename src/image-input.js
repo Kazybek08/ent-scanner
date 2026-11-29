@@ -9,8 +9,8 @@ function canvasOf(w, h) {
   return c;
 }
 
-function drawScaled(source, sw, sh) {
-  const k = Math.min(1, MAX_SIDE / Math.max(sw, sh));
+function drawScaled(source, sw, sh, maxSide = MAX_SIDE) {
+  const k = Math.min(1, maxSide / Math.max(sw, sh));
   const w = Math.round(sw * k), h = Math.round(sh * k);
   const c = canvasOf(w, h);
   const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -21,14 +21,14 @@ function drawScaled(source, sw, sh) {
 }
 
 /** Фото (JPEG/PNG/HEIC, который iPhone сам переводит в JPEG) → холст. Поворот по EXIF браузер учитывает сам. */
-export async function imageFileToCanvas(file) {
+export async function imageFileToCanvas(file, maxSide = MAX_SIDE) {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.decoding = 'async';
     img.src = url;
     await img.decode();
-    return drawScaled(img, img.naturalWidth, img.naturalHeight);
+    return drawScaled(img, img.naturalWidth, img.naturalHeight, maxSide);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -43,7 +43,7 @@ function loadPdfjs() {
 }
 
 /** Многостраничный PDF (например, скан из «Заметок») → по холсту на страницу. */
-export async function* pdfFileToCanvases(file) {
+export async function* pdfFileToCanvases(file, maxSide = MAX_SIDE) {
   const pdfjs = await loadPdfjs();
   const data = new Uint8Array(await file.arrayBuffer());
   const pdf = await pdfjs.getDocument({ data }).promise;
@@ -51,7 +51,7 @@ export async function* pdfFileToCanvases(file) {
     for (let i = 1; i <= pdf.numPages; i++) {
       const page = await pdf.getPage(i);
       const vp1 = page.getViewport({ scale: 1 });
-      const scale = MAX_SIDE / Math.max(vp1.width, vp1.height);
+      const scale = maxSide / Math.max(vp1.width, vp1.height);
       const vp = page.getViewport({ scale });
       const c = canvasOf(Math.round(vp.width), Math.round(vp.height));
       const ctx = c.getContext('2d', { willReadFrequently: true });
@@ -64,6 +64,12 @@ export async function* pdfFileToCanvases(file) {
   } finally {
     pdf.destroy();
   }
+}
+
+/** Уменьшенная копия холста (для распознавания, если исходник крупнее нужного). */
+export function downscaleCanvas(c, maxSide = MAX_SIDE) {
+  if (Math.max(c.width, c.height) <= maxSide) return c;
+  return drawScaled(c, c.width, c.height, maxSide);
 }
 
 export function canvasToImageData(c) {

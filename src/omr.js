@@ -346,18 +346,17 @@ function readSubjectsV3(score, subjects, marks) {
 }
 
 /**
- * Распознаёт бланк.
- * @param {{width:number,height:number,data?:Uint8ClampedArray,gray?:Uint8Array}} img  RGBA (ImageData) или яркость
- * @returns {object} результат: ok, error, studentId, variant, subjects, answers, flags, scores, H
+ * Общий для всех бланков шаг: метки → перспектива → ориентация и номер версии по коду внизу.
+ * @param img        RGBA (ImageData) или яркость
+ * @param readable   какие версии бланка принимать
  */
-export function recognize(img, { subjects = DEFAULT_SUBJECTS } = {}) {
-  const t0 = Date.now();
+export function locateSheet(img, readable) {
   const { width: w, height: h } = img;
   const norm = normalize(toGray(img), w, h);
 
   const cands = markerCandidates(norm, w, h);
   const corners = pickCorners(cands);
-  if (!corners) return { ok: false, error: 'markers', candidates: cands.length, ms: Date.now() - t0 };
+  if (!corners) return { ok: false, error: 'markers', candidates: cands.length };
 
   // перебираем 4 поворота: какой угол фото — какой угол бланка
   const tpl = [MARKERS[0], MARKERS[1], MARKERS[3], MARKERS[2]].map(m => [m.cx, m.cy]); // ↖ ↗ ↘ ↙
@@ -368,11 +367,24 @@ export function recognize(img, { subjects = DEFAULT_SUBJECTS } = {}) {
     const info = orientationInfo(norm, w, h, H);
     if (!best || info.score > best.s) best = { H, s: info.score, k, version: info.version };
   }
-  if (best.s < 7) return { ok: false, error: 'orientation', orientationScore: best.s, ms: Date.now() - t0 };
-  if (!READABLE_VERSIONS.includes(best.version)) {
-    return { ok: false, error: 'version', sheetVersion: best.version, ms: Date.now() - t0 };
-  }
-  const H = best.H;
+  if (best.s < 7) return { ok: false, error: 'orientation', orientationScore: best.s };
+  if (!readable.includes(best.version)) return { ok: false, error: 'version', sheetVersion: best.version };
+  return { ok: true, norm, w, h, H: best.H, version: best.version, corners, best };
+}
+
+/** Заливка кружка и квадратной клетки (0 — бумага, 1 — чернила) — для других бланков. */
+export { bubbleInk, squareInk, classify, inkAt, sample };
+
+/**
+ * Распознаёт бланк.
+ * @param {{width:number,height:number,data?:Uint8ClampedArray,gray?:Uint8Array}} img  RGBA (ImageData) или яркость
+ * @returns {object} результат: ok, error, studentId, variant, subjects, answers, flags, scores, H
+ */
+export function recognize(img, { subjects = DEFAULT_SUBJECTS } = {}) {
+  const t0 = Date.now();
+  const loc = locateSheet(img, READABLE_VERSIONS);
+  if (!loc.ok) return { ...loc, ms: Date.now() - t0 };
+  const { norm, w, h, H, corners, best } = loc;
 
   // сырая заливка всех кружков
   const raw = new Map();

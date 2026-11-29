@@ -1,6 +1,6 @@
 // Service worker: хранит все файлы приложения в телефоне, чтобы оно работало без интернета.
 // При любом изменении файлов увеличивайте номер версии — так iPhone скачает обновление.
-const VERSION = 'ent-scanner-v0.8.1';
+const VERSION = 'ent-scanner-v0.9.0';
 
 const FILES = [
   './',
@@ -40,6 +40,16 @@ const FILES = [
   'src/sheet-pdf.js',
   'src/subjects.js',
   'src/template.js',
+  'src/wk-template.js',
+  'src/wk-subjects.js',
+  'src/wk-sheet-pdf.js',
+  'src/wk-omr.js',
+  'src/wk-scoring.js',
+  'src/wk-export.js',
+  'src/wk-tests.js',
+  'src/wk-scan.js',
+  'src/wk-grade.js',
+  'src/wk-results.js',
   'i18n/kk.json',
   'i18n/ru.json',
   'vendor/jspdf.umd.min.js',

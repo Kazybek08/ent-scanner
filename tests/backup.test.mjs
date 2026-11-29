@@ -13,7 +13,7 @@ test('копия и восстановление: всё на месте, фот
   const text = await makeBackup(dump, new Date('2026-11-28T10:00:00Z'));
   const back = readBackup(text);
   assert.equal(back.createdAt, '2026-11-28T10:00:00.000Z');
-  assert.deepEqual(back.counts, { students: 1, tests: 1, results: 1, settings: 2 });
+  assert.deepEqual(back.counts, { students: 1, tests: 1, results: 1, settings: 2, wtests: 0, wsheets: 0 });
   assert.deepEqual(back.dump.students, dump.students);
   assert.deepEqual(back.dump.tests, dump.tests);
   assert.deepEqual(back.dump.settings, dump.settings);
@@ -29,6 +29,24 @@ test('чужой или испорченный файл не принимает�
   assert.throws(() => readBackup(JSON.stringify({ app: 'other', data: {} })), /notBackup/);
   assert.throws(() => readBackup(JSON.stringify({ app: 'ent-scanner', format: 99, data: {} })), /newerFormat/);
   assert.throws(() => readBackup(JSON.stringify({ app: 'ent-scanner', format: 1, data: { students: [] } })), /broken/);
+});
+
+test('старая копия (без недельных тестов) восстанавливается', () => {
+  const old = JSON.stringify({ app: 'ent-scanner', format: 1, data: { students: [], tests: [], results: [], settings: [] } });
+  const back = readBackup(old);
+  assert.deepEqual(back.dump.wtests, []);
+  assert.deepEqual(back.dump.wsheets, []);
+});
+
+test('недельные тесты и листы с вырезками попадают в копию', async () => {
+  const crop = new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' });
+  const dump = { students: [], tests: [], results: [], settings: [],
+    wtests: [{ id: 'w1', code: 3, kind: 'gum', questions: [{ text: 'Q', key: 'K' }] }],
+    wsheets: [{ id: 's1', testId: 'w1', grades: { 1: 0.5 }, crops: { 1: crop } }] };
+  const back = readBackup(await makeBackup(dump));
+  assert.equal(back.dump.wtests[0].code, 3);
+  assert.equal(back.dump.wsheets[0].grades[1], 0.5);
+  assert.deepEqual(new Uint8Array(await back.dump.wsheets[0].crops[1].arrayBuffer()), new Uint8Array([1, 2, 3]));
 });
 
 test('имя файла копии с датой', () => {

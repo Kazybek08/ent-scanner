@@ -1,0 +1,279 @@
+// Недельные тесты: список, создание и правка (вопросы и ключи), печать бланков.
+import { db, uid, getSetting, setSetting } from './db.js';
+import { t, getLang } from './i18n.js';
+import { $, el, fmtDate, today, loadFonts, saveBlob, confirmAsk } from './util.js';
+import { WK_SUBJECTS, subjectLabel, defaultKind } from './wk-subjects.js';
+import { WK_MAX_Q } from './wk-template.js';
+import { nextTestCode, parseNumbered, testReport, byTime } from './wk-scoring.js';
+import { buildWeeklyPdf } from './wk-sheet-pdf.js';
+import { openForm } from './form.js';
+
+const collator = new Intl.Collator(['kk', 'ru'], { sensitivity: 'base', numeric: true });
+
+export const getActiveWeekly = () => getSetting('wkActive', null);
+export async function openWeekly(id, screen) {
+  await setSetting('wkActive', id);
+  location.hash = screen;
+}
+export const testTitle = test => `${subjectLabel(test.subject, getLang())} · ${t('wk.weekN', { n: test.week ?? '—' })}`;
+
+export function initWeeklyTests() {
+  $('#wkAdd').addEventListener('click', async () => { await setSetting('wkEdit', null); location.hash = 'wkedit'; });
+  $('#wkEditSave').addEventListener('click', saveEditor);
+  $('#wkEditDelete').addEventListener('click', deleteTest);
+  $('#wkEditAddQ').addEventListener('click', () => { readRows(); if (draft.questions.length < WK_MAX_Q) draft.questions.push({ text: '', key: '' }); drawRows(); });
+  $('#wkPasteQ').addEventListener('click', () => pasteList('text'));
+  $('#wkPasteK').addEventListener('click', () => pasteList('key'));
+  $('#wkSubject').addEventListener('change', e => {
+    $('#wkSubjectOther').hidden = e.target.value !== '_other';
+    if (e.target.value !== '_other') setKind(defaultKind(e.target.value));
+  });
+  document.addEventListener('langchange', () => {
+    if (!$('[data-screen=weekly]').hidden) renderWeeklyList();
+  });
+}
+
+// ---------- Список ----------
+let listToken = 0;
+export async function renderWeeklyList() {
+  const my = ++listToken;
+  const [tests, sheets, students] = await Promise.all([db.all('wtests'), db.all('wsheets'), db.all('students')]);
+  if (my !== listToken) return;
+  tests.sort((a, b) => -byTime(a, b));
+  const list = $('#wkList');
+  list.textContent = '';
+  $('#wkEmpty').hidden = tests.length > 0;
+  for (const test of tests) {
+    const mine = sheets.filter(s => s.testId === test.id);
+    const rep = testReport({ test, sheets: mine, students });
+    const bad = mine.filter(s => !s.ok || !s.studentId).length;
+    const sub = [
+      test.kind === 'est' ? t('wk.kind.est') : t('wk.kind.gum'),
+      fmtDate(test.date),
+      t('wk.qCount', { n: test.questions.length }),
+      test.groups?.length ? test.groups.join(', ') : '',
+    ].filter(Boolean).join(' · ');
+    const progress = rep.summary.submitted
+      ? [t('wk.progress', { n: rep.summary.submitted, done: rep.summary.complete }), rep.summary.avgPct !== null ? t('wk.avgPct', { p: rep.summary.avgPct }) : '', bad ? t('wk.badSheets', { n: bad }) : '']
+        .filter(Boolean).join(' · ')
+      : t('wk.noSheets');
+    const btn = (label, screen, primary = false) => el('button', { type: 'button', class: primary ? 'btn-primary btn-small' : 'btn-secondary btn-small', text: label, onclick: () => openWeekly(test.id, screen) });
+    list.append(el('li', { class: 'test-card wk-card' },
+      el('div', { class: 'test-head' },
+        el('div', {},
+          el('div', { class: 'row-title', text: testTitle(test) }),
+          el('div', { class: 'row-sub', text: sub }),
+          test.topic ? el('div', { class: 'row-sub', text: test.topic }) : null),
+        el('button', { type: 'button', class: 'btn-link', text: t('wk.edit'), onclick: async () => { await setSetting('wkEdit', test.id); location.hash = 'wkedit'; } })),
+      el('p', { class: `test-keys${rep.summary.toGrade ? ' warn' : ''}`, text: progress + (rep.summary.toGrade ? ` · ${t('wk.toGrade', { n: rep.summary.toGrade })}` : '') }),
+      el('div', { class: 'wk-actions' },
+        btn(t('wk.print'), 'wkprint'),
+        btn(t('wk.scan'), 'wkscan', !rep.summary.submitted),
+        btn(t('wk.grade'), 'wkgrade', !!rep.summary.toGrade),
+        btn(t('wk.results'), 'wkres')),
+    ));
+  }
+}
+
+// ---------- Редактор теста ----------
+let draft = null;
+
+function setKind(kind) {
+  $('#wkKind').querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b.dataset.value === kind)));
+}
+const getSeg = id => $(id).querySelector('[aria-checked=true]')?.dataset.value;
+function segmented(id, options, value) {
+  const wrap = $(id);
+  wrap.textContent = '';
+  for (const [val, label] of options) {
+    wrap.append(el('button', { type: 'button', role: 'radio', 'aria-checked': String(val === value), 'data-value': val, text: label,
+      onclick: e => wrap.querySelectorAll('button').forEach(b => b.setAttribute('aria-checked', String(b === e.currentTarget))) }));
+  }
+}
+
+export async function renderWeeklyEditor() {
+  const editId = await getSetting('wkEdit', null);
+  const [tests, students, sheets] = await Promise.all([db.all('wtests'), db.all('students'), editId ? db.byIndex('wsheets', 'testId', editId) : []]);
+  const test = editId ? tests.find(x => x.id === editId) : null;
+  const lastWeek = Math.max(0, ...tests.map(x => +x.week || 0));
+  draft = test ? structuredClone(test) : {
+    id: null, subject: WK_SUBJECTS[0].code, kind: WK_SUBJECTS[0].kind, lang: getLang(), week: lastWeek || 1, date: today(),
+    topic: '', groups: [], questions: Array.from({ length: 10 }, () => ({ text: '', key: '' })),
+  };
+  $('#wkEditTitle').textContent = test ? `${testTitle(test)} · ${t('wk.code', { n: test.code })}` : t('wk.new');
+  const sel = $('#wkSubject');
+  sel.textContent = '';
+  const lang = getLang();
+  const known = WK_SUBJECTS.some(s => s.code === draft.subject);
+  for (const kind of ['gum', 'est']) {
+    const og = el('optgroup', { label: t(`wk.kind.${kind}`) });
+    for (const s of WK_SUBJECTS.filter(x => x.kind === kind)) og.append(el('option', { value: s.code, text: s[lang], selected: s.code === draft.subject || null }));
+    sel.append(og);
+  }
+  sel.append(el('option', { value: '_other', text: t('wk.subjectOther'), selected: !known || null }));
+  $('#wkSubjectOther').hidden = known;
+  $('#wkSubjectOther').value = known ? '' : draft.subject;
+  segmented('#wkKind', [['gum', t('wk.kind.gum')], ['est', t('wk.kind.est')]], draft.kind);
+  segmented('#wkLang', [['kk', t('lang.kk')], ['ru', t('lang.ru')]], draft.lang ?? 'kk');
+  $('#wkWeek').value = draft.week ?? '';
+  $('#wkDate').value = draft.date ?? '';
+  $('#wkTopic').value = draft.topic ?? '';
+  // группы — из списка учеников
+  const groups = [...new Set(students.filter(s => s.status !== 'left').map(s => s.group).filter(Boolean))].sort(collator.compare);
+  const chips = $('#wkGroups');
+  chips.textContent = '';
+  for (const g of groups) {
+    chips.append(el('button', { type: 'button', class: 'chip', 'aria-pressed': String(draft.groups.includes(g)), text: g,
+      onclick: e => e.currentTarget.setAttribute('aria-pressed', String(e.currentTarget.getAttribute('aria-pressed') !== 'true')) }));
+  }
+  $('#wkGroupsEmpty').hidden = groups.length > 0;
+  $('#wkEditDelete').hidden = !test;
+  $('#wkEditLocked').hidden = !sheets.length;
+  $('#wkEditMsg').textContent = '';
+  drawRows();
+}
+
+function drawRows() {
+  const box = $('#wkQuestions');
+  box.textContent = '';
+  draft.questions.forEach((q, i) => {
+    box.append(el('div', { class: 'wk-q' },
+      el('span', { class: 'wk-q-n', text: String(i + 1) }),
+      el('div', { class: 'wk-q-body' },
+        el('textarea', { class: 'wk-q-text', rows: '2', 'data-i': i, placeholder: t('wk.qText'), 'aria-label': `${t('wk.qText')} ${i + 1}` }, q.text),
+        el('input', { class: 'wk-q-key', 'data-i': i, value: q.key, placeholder: t('wk.qKey'), 'aria-label': `${t('wk.qKey')} ${i + 1}`, autocomplete: 'off' })),
+      el('button', { type: 'button', class: 'icon-btn wk-q-del', 'aria-label': t('wk.qDelete'), onclick: () => { readRows(); draft.questions.splice(i, 1); drawRows(); } },
+        svgX()),
+    ));
+  });
+  $('#wkEditAddQ').hidden = draft.questions.length >= WK_MAX_Q;
+  $('#wkQCount').textContent = t('wk.qOf', { n: draft.questions.length, max: WK_MAX_Q });
+}
+
+function svgX() {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 24 24');
+  s.innerHTML = '<path d="M18 6L6 18M6 6l12 12"/>';
+  return s;
+}
+
+function readRows() {
+  document.querySelectorAll('.wk-q-text').forEach(x => { draft.questions[+x.dataset.i].text = x.value; });
+  document.querySelectorAll('.wk-q-key').forEach(x => { draft.questions[+x.dataset.i].key = x.value; });
+}
+
+function pasteList(field) {
+  readRows();
+  openForm({
+    title: field === 'text' ? t('wk.pasteQ') : t('wk.pasteK'),
+    message: t('wk.pasteHint'),
+    fields: [{ name: 'text', label: field === 'text' ? t('wk.qText') : t('wk.qKey'), type: 'textarea' }],
+    submit: t('wk.pasteApply'),
+    onSubmit: v => {
+      const items = parseNumbered(v.text).filter(x => x.n >= 1 && x.n <= WK_MAX_Q);
+      if (!items.length) return t('wk.pasteNone');
+      for (const it of items) {
+        while (draft.questions.length < it.n) draft.questions.push({ text: '', key: '' });
+        draft.questions[it.n - 1][field] = it.text;
+      }
+      drawRows();
+      return null;
+    },
+  });
+}
+
+async function saveEditor() {
+  readRows();
+  const msg = $('#wkEditMsg');
+  const subjSel = $('#wkSubject').value;
+  const subject = subjSel === '_other' ? $('#wkSubjectOther').value.trim() : subjSel;
+  const questions = draft.questions.map(q => ({ text: q.text.replace(/\s+/g, ' ').trim(), key: q.key.trim() }));
+  while (questions.length && !questions.at(-1).text && !questions.at(-1).key) questions.pop();
+  const problems = [];
+  if (!subject) problems.push(t('wk.err.subject'));
+  if (!questions.length) problems.push(t('wk.err.noQ'));
+  questions.forEach((q, i) => { if (!q.text) problems.push(t('wk.err.qText', { n: i + 1 })); });
+  const week = $('#wkWeek').value.trim();
+  if (week && !/^\d{1,3}$/.test(week)) problems.push(t('wk.err.week'));
+  if (problems.length) { msg.textContent = problems.join(' '); msg.classList.add('error'); return; }
+  const noKey = questions.map((q, i) => (q.key ? null : i + 1)).filter(Boolean);
+
+  const tests = await db.all('wtests');
+  const rec = {
+    ...draft,
+    id: draft.id ?? uid(),
+    code: draft.code ?? nextTestCode(tests),
+    createdAt: draft.createdAt ?? Date.now(),
+    subject, kind: getSeg('#wkKind'), lang: getSeg('#wkLang'),
+    week: week ? +week : null, date: $('#wkDate').value, topic: $('#wkTopic').value.trim(),
+    groups: [...document.querySelectorAll('#wkGroups .chip[aria-pressed=true]')].map(b => b.textContent),
+    questions,
+  };
+  if (rec.code === null) { msg.textContent = t('wk.err.codes'); msg.classList.add('error'); return; }
+  await db.put('wtests', rec);
+  await setSetting('wkActive', rec.id);
+  await setSetting('wkEdit', rec.id);
+  draft = rec;
+  msg.classList.toggle('error', false);
+  msg.textContent = noKey.length ? t('wk.savedNoKey', { list: noKey.join(', ') }) : t('wk.saved');
+  $('#wkEditTitle').textContent = `${testTitle(rec)} · ${t('wk.code', { n: rec.code })}`;
+  $('#wkEditDelete').hidden = false;
+}
+
+async function deleteTest() {
+  if (!draft?.id) return;
+  const sheets = await db.byIndex('wsheets', 'testId', draft.id);
+  if (!confirmAsk(t(sheets.length ? 'wk.deleteAskSheets' : 'wk.deleteAsk', { name: testTitle(draft), n: sheets.length }))) return;
+  for (const s of sheets) await db.del('wsheets', s.id);
+  await db.del('wtests', draft.id);
+  history.back();
+}
+
+// ---------- Печать ----------
+export async function renderWeeklyPrint() {
+  const id = await getActiveWeekly();
+  const [test, students] = await Promise.all([id ? db.get('wtests', id) : null, db.all('students')]);
+  $('#wkPrintNone').hidden = !!test;
+  $('#wkPrintBody').hidden = !test;
+  if (!test) return;
+  $('#wkPrintTitle').textContent = testTitle(test);
+  $('#wkPrintSub').textContent = [t(`wk.kind.${test.kind}`), t('wk.qCount', { n: test.questions.length }), t('wk.pages', { n: test.kind === 'est' && test.questions.length > 4 ? 2 : 1 }), t('wk.code', { n: test.code })].join(' · ');
+  const groups = [...new Set(students.filter(s => s.status !== 'left').map(s => s.group).filter(Boolean))].sort(collator.compare);
+  const sel = $('#wkPrintGroup');
+  sel.textContent = '';
+  sel.append(el('option', { value: '', text: t('wk.printBlank') }));
+  const preferred = test.groups?.[0] ?? '';
+  for (const g of groups) {
+    const n = students.filter(s => s.group === g && s.status !== 'left').length;
+    sel.append(el('option', { value: g, text: t('wk.printNamed', { group: g, n }), selected: g === preferred || null }));
+  }
+  $('#wkPrintStatus').textContent = '';
+  $('#wkPrintBtn').onclick = () => printTest(test, sel.value);
+  $('#wkCenter').value = await getSetting('wkCenter', '');
+  $('#wkCenter').onchange = e => setSetting('wkCenter', e.target.value.trim());
+}
+
+async function printTest(test, group) {
+  const status = $('#wkPrintStatus');
+  const btn = $('#wkPrintBtn');
+  btn.disabled = true;
+  status.classList.remove('error');
+  status.textContent = t('print.building');
+  try {
+    const students = group
+      ? (await db.all('students')).filter(s => s.group === group && s.status !== 'left').sort((a, b) => collator.compare(a.name, b.name))
+      : [];
+    const [fonts, logo, center] = await Promise.all([loadFonts(), getSetting('logo', null), getSetting('wkCenter', '')]);
+    const { doc, cut } = buildWeeklyPdf({ jsPDF: window.jspdf.jsPDF, fonts, test, students, center, logo: logo?.data ? logo : null });
+    const name = `${t('wk.file')}-${test.week ?? ''}-${subjectLabel(test.subject, getLang())}${group ? `-${group}` : ''}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ');
+    saveBlob(doc.output('blob'), name);
+    status.textContent = t('print.ready') + (cut.length ? ` ${t('wk.cutWarn', { list: cut.join(', ') })}` : '');
+    status.classList.toggle('error', cut.length > 0);
+  } catch (e) {
+    console.error(e);
+    status.classList.add('error');
+    status.textContent = t('print.error', { error: e.message });
+  } finally {
+    btn.disabled = false;
+  }
+}
