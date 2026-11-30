@@ -1,6 +1,6 @@
 // Вкладка «Результаты»: итоги пробника, рейтинг с фильтром по группе, средние по группам,
 // баллы ученика со списком ошибок, выгрузка в Excel и резервная копия.
-import { db } from './db.js';
+import { db, getSetting } from './db.js';
 import { t, getLang } from './i18n.js';
 import { $, el, shareOrSave, loadExcelJS } from './util.js';
 import { buildReport, PARTS } from './report.js';
@@ -148,7 +148,7 @@ async function exportExcel() {
     submit: t('res.excelBtn'),
     onSubmit: async v => {
       const ExcelJS = await loadExcelJS();
-      const wb = buildWorkbook(ExcelJS, last.report, { test: last.test, lang: v.lang });
+      const wb = buildWorkbook(ExcelJS, last.report, { test: last.test, lang: v.lang, center: await getSetting('wkCenter', '') });
       const buf = await wb.xlsx.writeBuffer();
       const safe = last.test.name.replace(/[\\/:*?"<>|]+/g, ' ').trim();
       await shareOrSave(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `${safe} ${last.test.date}.xlsx`);

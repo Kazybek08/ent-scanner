@@ -83,38 +83,69 @@ test('динамика по двум пробникам', () => {
   assert.equal(rep.dynamics.rows.find(x => x.id === '0002').change, null);
 });
 
-test('Excel: 6 листов, ошибки красным, пустые жёлтым, открывается обратно', async () => {
+test('Excel в формате «Айлық тест»: рейтинг, листы предметов по вариантам, ошибки красным, пустые жёлтым', async () => {
   const k = key();
   const test1 = { id: 't1', name: 'Ноябрь', date: '2026-11-28', keys: { '01': k } };
   const results = [sheet('a', '0001', k, { wrong: 2, blank: 1 }), sheet('b', '0002', k, {})];
   const report = buildReport({ test: test1, students, results, history: [{ test: test1, results }] });
   for (const lang of ['ru', 'kk']) {
-    const wb = buildWorkbook(ExcelJS, report, { test: test1, lang });
+    const wb = buildWorkbook(ExcelJS, report, { test: test1, lang, center: 'Prime Academy' });
     const buf = await wb.xlsx.writeBuffer();
     // читается другой библиотекой — значит, файл корректный
     const back = XLSX.read(buf, { type: 'buffer' });
-    assert.equal(back.SheetNames.length, 6);
+    // Рейтинг, 3 обязательных предмета, 2 профильных (математика, физика), группы, анализ, никто / все верно, динамика
+    assert.equal(back.SheetNames.length, 11);
+    assert.equal(back.SheetNames[0], 'Рейтинг');
+    if (lang === 'kk') assert.deepEqual(back.SheetNames.slice(1, 6), ['Қазақстан тарихы', 'Мат. сауаттылық', 'Оқу сауаттылығы', 'Математика', 'Физика']);
     // анализ: по убыванию «ошиблись»; отдельные листы «никто не ответил верно» и «все ответили верно»
-    const an = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[2]], { header: 1 }).slice(2);
+    const an = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[7]], { header: 1 }).slice(2);
     for (let i = 1; i < an.length; i++) assert.ok(an[i - 1][4] >= an[i][4], 'ошибки по убыванию');
-    const none = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[3]], { header: 1 }).slice(2);
-    const all = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[4]], { header: 1 }).slice(2);
-    const noneWant = report.questions.filter(q => q.correct === 0).length;
-    assert.equal(none.length, noneWant || 1, 'пусто — строка «таких вопросов нет»');
+    const none = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[8]], { header: 1 }).slice(2);
+    const all = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[9]], { header: 1 }).slice(2);
+    assert.equal(none.length, report.questions.filter(q => q.correct === 0).length || 1, 'пусто — строка «таких вопросов нет»');
     assert.equal(all.length, report.questions.filter(q => q.wrong === 0).length);
-    assert.ok(all.length > 0);
-    const ans = XLSX.utils.sheet_to_json(back.Sheets[back.SheetNames[1]], { header: 1 });
-    const row = ans.find(r => r[0] === '0001');
-    assert.equal(row[3], k.history[1].a === 'A' ? 'B' : 'A');
-    // цвета
+
     const wb2 = new ExcelJS.Workbook();
     await wb2.xlsx.load(buf);
-    const ws = wb2.worksheets[1];
-    let r0001;
-    ws.eachRow(r => { if (r.getCell(1).value === '0001') r0001 = r; });
-    assert.equal(r0001.getCell(4).fill.fgColor.argb, 'FFFCA5A5', 'неверный ответ — красный');
-    assert.equal(r0001.getCell(4 + 30).fill.fgColor.argb, 'FFFEF08A', 'пустой ответ (чтение №1) — жёлтый');
-    assert.equal(r0001.getCell(6).fill, undefined, 'верный ответ без заливки');
+    // рейтинг: шапка, лучший сверху, «өтті / прошёл» зелёным, итоги внизу
+    const rt = wb2.worksheets[0];
+    assert.match(String(rt.getCell('A1').value), /^Prime Academy · /);
+    assert.equal(rt.getCell('A3').fill.fgColor.argb, 'FF1F3864');
+    assert.equal(rt.getCell('B4').value, '0002');
+    assert.equal(rt.getCell('M4').value, 140);
+    assert.equal(rt.getCell('N4').fill.fgColor.argb, 'FFE2F0D9');
+    assert.equal(rt.getCell('B5').value, '0001');
+    assert.equal(rt.getCell('A5').fill.fgColor.argb, 'FFF2F2F2', 'чётные строки серые');
+    assert.deepEqual(rt.views[0].xSplit, 3);
+    let foot = '';
+    rt.eachRow(r => { foot += ` ${r.getCell(3).value}`; });
+    assert.match(foot, /2 \/ 2/);
+    // история: вариант, ключ, ошибки красным, процент верных
+    const hs = wb2.worksheets[1];
+    const rows = [];
+    hs.eachRow(r => rows.push(r));
+    assert.match(String(rows[2].getCell(1).value), /01/);
+    const keyRow = rows.find(r => /КІЛТ|КЛЮЧ/.test(String(r.getCell(2).value)));
+    assert.equal(keyRow.getCell(5).value, k.history[1].a);
+    assert.equal(keyRow.getCell(5).fill.fgColor.argb, 'FFC6EFCE');
+    const nurlan = rows.find(r => r.getCell(2).value === 'Әлібеков Нұрлан');
+    assert.equal(nurlan.getCell(4).value, 18);
+    assert.equal(nurlan.getCell(5).fill.fgColor.argb, 'FFFCA5A5', 'неверный ответ — красный');
+    assert.notEqual(nurlan.getCell(7).fill?.fgColor?.argb, 'FFFCA5A5', 'верный ответ не красный');
+    const pct = rows.find(r => /%/.test(String(r.getCell(1).value)));
+    assert.equal(pct.getCell(5).value, 50);
+    assert.equal(pct.getCell(7).value, 100);
+    // чтение: пустой ответ — жёлтый
+    const rs = wb2.worksheets[3];
+    let nurlanR;
+    rs.eachRow(r => { if (r.getCell(2).value === 'Әлібеков Нұрлан') nurlanR = r; });
+    assert.equal(nurlanR.getCell(5).fill.fgColor.argb, 'FFFEF08A');
+    // профильный: 40 вопросов, ответ 31–40 из двух букв
+    const ms = wb2.worksheets[4];
+    let anyStudent;
+    ms.eachRow(r => { if (r.getCell(2).value === 'Иванова Анна') anyStudent = r; });
+    assert.equal(anyStudent.getCell(4 + 31).value, 'AB');
+    assert.equal(ms.getRow(4).getCell(44).value, 40);
   }
 });
 
