@@ -3,7 +3,7 @@
 // ID ученика по кружкам и замечает пустые поля ответа. Сами ответы вырезаются с фото и проверяются учителем.
 // Работает и в браузере, и в Node (для автотестов).
 
-import { locateSheet, bubbleInk, squareInk, classify, sample, project } from './omr.js';
+import { locateSheet, locateSheets, bubbleInk, squareInk, classify, sample, project } from './omr.js';
 import { WK_READABLE, LAYOUTS, CODE_CELLS, decodeCode, idBubbles, inkArea, versionInfo, headerFor } from './wk-template.js';
 
 // Доля «чернил» в поле ответа, ниже которой поле считаем пустым (сразу 0 баллов, учитель может поменять).
@@ -69,7 +69,21 @@ function readId(norm, w, h, H, layout, flags, marks) {
  */
 export function recognizeWeekly(img, { layoutFor = null } = {}) {
   const t0 = Date.now();
-  const loc = locateSheet(img, WK_READABLE);
+  return readSheet(locateSheet(img, WK_READABLE), layoutFor, t0);
+}
+
+/**
+ * Все бланки на фото: обычно один, при печати «2 страницы на листе» — два (каждый читается отдельно).
+ * @returns {Array} результаты как у recognizeWeekly, слева направо; хотя бы один элемент
+ */
+export function recognizeWeeklyMany(img, { layoutFor = null } = {}) {
+  const t0 = Date.now();
+  const all = locateSheets(img, WK_READABLE).map(loc => readSheet(loc, layoutFor, t0));
+  if (all.length > 1) for (const r of all) if (r.pxPerMm >= 2.6) r.warnings = (r.warnings ?? []).filter(w => w !== 'small');
+  return all;
+}
+
+function readSheet(loc, layoutFor, t0) {
   if (!loc.ok) return { ...loc, ms: Date.now() - t0 };
   const { norm, w, h, H, corners } = loc;
   const info = versionInfo(loc.version);
@@ -99,7 +113,7 @@ export function recognizeWeekly(img, { layoutFor = null } = {}) {
   const warnings = [];
   if (corners.pxPerMm < 3.2) warnings.push('small');
   return {
-    ok: true, ...base, ns: layout.slots.map(s => s.n), slots: layout.slots,
+    ok: true, ...base, ns: layout.slots.map(s => s.n), slots: layout.slots, corners: corners.q.map(p => [p.x, p.y]),
     ink, inkRight, solutionInk, empty, warnings,
     pxPerMm: +corners.pxPerMm.toFixed(2), ms: Date.now() - t0,
   };

@@ -1,6 +1,6 @@
 // Сканирование недельного теста: фото или PDF → находим бланк, код теста, ID ученика →
 // вырезаем каждое поле ответа (и решение у ЕСТ) и сохраняем. Совсем пустые поля сразу получают 0.
-import { recognizeWeekly } from './wk-omr.js';
+import { recognizeWeeklyMany } from './wk-omr.js';
 import { buildLayout, versionInfo } from './wk-template.js';
 import { imageFileToCanvas, pdfFileToCanvases, canvasToImageData, compressCanvas, downscaleCanvas } from './image-input.js';
 import { cropSheet } from './crop.js';
@@ -68,7 +68,21 @@ async function handle(activeId, big, label) {
     if (tt.kind !== versionInfo(version)?.kind) return { error: 'kind' };
     return buildLayout(tt).pages.find(p => p.version === version) ?? { error: 'pageMissing' };
   };
-  const res = recognizeWeekly(canvasToImageData(small), { layoutFor });
+  // на фото может быть несколько бланков (печать «2 страницы на листе») — каждый сохраняется отдельным листом
+  const found = recognizeWeeklyMany(canvasToImageData(small), { layoutFor });
+  const data = found.some(r => r.ok) ? canvasToImageData(big) : null;
+  let note = null;
+  for (const [i, res] of found.entries()) {
+    const n = await savePage(res, { tests, active, activeId, big, data, scale, label: found.length > 1 ? `${label} · ${i + 1}/${found.length}` : label, whole: found.length === 1 });
+    note ??= n;
+  }
+  await renderWeeklyScan();
+  await new Promise(r => setTimeout(r, 0));
+  return note;
+}
+
+/** Один распознанный бланк → запись в базе: вырезки ответов, пустые поля, перенос оценок при повторном скане. */
+async function savePage(res, { tests, active, activeId, big, data, scale, label, whole }) {
   let test = active, note = null;
   const flags = [...(res.flags ?? [])];
   let error = res.ok ? null : res.error;
@@ -83,14 +97,13 @@ async function handle(activeId, big, label) {
 
   const rec = {
     id: uid(), testId: test.id, createdAt: Date.now(), label,
-    ok: res.ok && !error, error, version: res.version ?? null, page: res.page ?? null, code: res.code ?? null,
+    ok: res.ok && !error, error, version: res.version ?? null, page: res.page ?? null, code: res.code ?? null, onSheet: !whole,
     studentId: res.studentId ?? null, studentIdRaw: res.studentIdRaw ?? null,
     ns: (res.ns ?? []).filter(n => n <= test.questions.length),          // какие вопросы на этой странице
     flags, warnings: res.warnings ?? [], ink: res.ink ?? {}, auto: {}, grades: {}, crops: {}, solutions: {},
     ms: res.ms,
   };
   if (rec.ok) {
-    const data = canvasToImageData(big);
     for (const s of res.slots) {
       if (s.n > test.questions.length) continue;
       // только написанное: от начала поля до правого края надписи (+ запас), но не уже 70 мм —
@@ -110,11 +123,21 @@ async function handle(activeId, big, label) {
       if (prev?.grades) rec.grades = { ...prev.grades };
     }
   }
-  rec.thumb = (await compressCanvas(big, 1000, 0.6)).blob;
+  rec.thumb = (await compressCanvas(whole || !res.corners ? big : pageArea(big, res.corners, scale), 1000, 0.6)).blob;
   await db.put('wsheets', rec);
-  await renderWeeklyScan();
-  await new Promise(r => setTimeout(r, 0));
   return note;
+}
+
+/** Часть фото с одним бланком (для превью, когда на фото их несколько). */
+function pageArea(big, corners, scale) {
+  const xs = corners.map(p => p[0] * scale), ys = corners.map(p => p[1] * scale);
+  const pad = 0.04 * (Math.max(...xs) - Math.min(...xs));
+  const x0 = Math.max(0, Math.min(...xs) - pad), y0 = Math.max(0, Math.min(...ys) - pad);
+  const x1 = Math.min(big.width, Math.max(...xs) + pad), y1 = Math.min(big.height, Math.max(...ys) + pad);
+  const c = document.createElement('canvas');
+  c.width = Math.round(x1 - x0); c.height = Math.round(y1 - y0);
+  c.getContext('2d').drawImage(big, x0, y0, c.width, c.height, 0, 0, c.width, c.height);
+  return c;
 }
 
 function setStatus(text, warn = false) {

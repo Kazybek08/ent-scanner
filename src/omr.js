@@ -181,6 +181,76 @@ function pickCorners(cands) {
   return best;
 }
 
+/** Четыре метки как лист бланка: насколько похоже (err, меньше — лучше) или null, если не похоже вовсе. */
+function quadFit(q) {
+  let sign = 0;
+  for (let i = 0; i < 4; i++) {
+    const p0 = q[i], p1 = q[(i + 1) % 4], p2 = q[(i + 2) % 4];
+    const cr = (p1.x - p0.x) * (p2.y - p1.y) - (p1.y - p0.y) * (p2.x - p1.x);
+    if (!sign) sign = Math.sign(cr); else if (Math.sign(cr) !== sign) return null;
+  }
+  const len = (p, r) => Math.hypot(p.x - r.x, p.y - r.y);
+  const [a, b, c, d] = q;
+  const top = len(a, b), right = len(b, c), bottom = len(c, d), left = len(d, a);
+  const r = (top + bottom) / (left + right);
+  const ratioErr = Math.min(Math.abs(Math.log(r / SHEET_RATIO)), Math.abs(Math.log(r * SHEET_RATIO)));
+  if (ratioErr > 0.4) return null;
+  const pxPerMm = (top + right + bottom + left) / SPAN_MM;
+  let sizeErr = 0;
+  for (const p of q) {
+    const k = p.side / (MARKERS[0].size * pxPerMm);
+    if (k < 0.55 || k > 1.7) return null;
+    sizeErr += Math.abs(Math.log(k));
+  }
+  const err = ratioErr + 0.5 * (Math.abs(Math.log(top / bottom)) + Math.abs(Math.log(left / right))) + 0.25 * sizeErr;
+  return { err, pxPerMm, sign };
+}
+
+/** Точка c внутри выпуклого четырёхугольника q (с запасом в полметки)? */
+function insideQuad(q, sign, c) {
+  for (let i = 0; i < 4; i++) {
+    const p0 = q[i], p1 = q[(i + 1) % 4];
+    const ex = p1.x - p0.x, ey = p1.y - p0.y, el = Math.hypot(ex, ey);
+    if ((ex * (c.y - p0.y) - ey * (c.x - p0.x)) / el * sign < c.side * 0.5) return false;
+  }
+  return true;
+}
+
+/**
+ * Несколько бланков на одном фото — например, при печати «2 страницы на листе».
+ * Лист — четыре метки нужной формы, внутри которых нет меток другого листа.
+ * Возвращает листы, не делящие метки, от самого похожего.
+ */
+function pickSheets(cands) {
+  // метки — самые крупные тёмные квадраты; закрашенные кружки ID заметно мельче
+  const big = [...cands].sort((a, b) => b.side - a.side);
+  if (big.length < 4) return [];
+  const ref = big[3].side;
+  const pool = big.filter(c => c.side >= ref * 0.6).slice(0, 16);
+  const found = [];
+  const n = pool.length;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) for (let k = j + 1; k < n; k++) for (let l = k + 1; l < n; l++) {
+    const four = [pool[i], pool[j], pool[k], pool[l]];
+    const cx = four.reduce((a, p) => a + p.x, 0) / 4, cy = four.reduce((a, p) => a + p.y, 0) / 4;
+    // по часовой стрелке на фото (ось y вниз): ↖ ↗ ↘ ↙ — как ждёт locateSheet
+    const q = four.sort((a, b) => Math.atan2(a.y - cy, a.x - cx) - Math.atan2(b.y - cy, b.x - cx));
+    const fit = quadFit(q);
+    if (!fit) continue;
+    // рамка вокруг двух страниц: внутри есть метки того же размера, что и угловые (мелкие тёмные пятна бланка не в счёт)
+    const minSide = Math.min(...q.map(p => p.side));
+    if (pool.filter(c => !q.includes(c) && c.side >= minSide * 0.8 && insideQuad(q, fit.sign, c)).length >= 2) continue;
+    found.push({ q, err: fit.err, pxPerMm: fit.pxPerMm });
+  }
+  found.sort((a, b) => a.err - b.err);
+  const used = new Set(), out = [];
+  for (const f of found) {
+    if (f.q.some(p => used.has(p))) continue;
+    f.q.forEach(p => used.add(p));
+    out.push(f);
+  }
+  return out;
+}
+
 // для отладки: промежуточные данные поиска меток
 export function __debug(img) {
   const norm = normalize(toGray(img), img.width, img.height);
@@ -350,15 +420,15 @@ function readSubjectsV3(score, subjects, marks) {
  * @param img        RGBA (ImageData) или яркость
  * @param readable   какие версии бланка принимать
  */
-export function locateSheet(img, readable) {
+function prepare(img) {
   const { width: w, height: h } = img;
   const norm = normalize(toGray(img), w, h);
+  return { norm, w, h, cands: markerCandidates(norm, w, h) };
+}
 
-  const cands = markerCandidates(norm, w, h);
-  const corners = pickCorners(cands);
+/** По четырём меткам: поворот (какой угол фото — какой угол бланка) и номер версии по коду внизу. */
+function orientSheet({ norm, w, h, cands }, corners, readable) {
   if (!corners) return { ok: false, error: 'markers', candidates: cands.length };
-
-  // перебираем 4 поворота: какой угол фото — какой угол бланка
   const tpl = [MARKERS[0], MARKERS[1], MARKERS[3], MARKERS[2]].map(m => [m.cx, m.cy]); // ↖ ↗ ↘ ↙
   let best = null;
   for (let k = 0; k < 4; k++) {
@@ -370,6 +440,35 @@ export function locateSheet(img, readable) {
   if (best.s < 7) return { ok: false, error: 'orientation', orientationScore: best.s };
   if (!readable.includes(best.version)) return { ok: false, error: 'version', sheetVersion: best.version };
   return { ok: true, norm, w, h, H: best.H, version: best.version, corners, best };
+}
+
+/**
+ * Общий для всех бланков шаг: метки → перспектива → ориентация и номер версии по коду внизу.
+ * @param img        RGBA (ImageData) или яркость
+ * @param readable   какие версии бланка принимать
+ */
+export function locateSheet(img, readable) {
+  const prep = prepare(img);
+  return orientSheet(prep, pickCorners(prep.cands), readable);
+}
+
+/**
+ * То же, но на фото может быть несколько бланков (печать «2 страницы на листе»).
+ * Обычное фото одного бланка распознаётся как раньше; если один бланк не найден — ищем несколько.
+ * @returns {Array} найденные бланки слева направо, сверху вниз; если ни одного — [результат с ошибкой]
+ */
+export function locateSheets(img, readable) {
+  const prep = prepare(img);
+  const one = orientSheet(prep, pickCorners(prep.cands), readable);
+  // два и больше настоящих бланка важнее: одиночный поиск на таком фото может собрать «лист» из меток разных страниц
+  const many = pickSheets(prep.cands).map(c => orientSheet(prep, c, readable)).filter(r => r.ok);
+  if (many.length < 2) return one.ok || !many.length ? [one] : many;
+  const centre = r => { const q = r.corners.q; return [q.reduce((a, p) => a + p.x, 0) / 4, q.reduce((a, p) => a + p.y, 0) / 4]; };
+  // порядок чтения: два листа рядом — слева направо, друг под другом — сверху вниз
+  return many.sort((a, b) => {
+    const [ax, ay] = centre(a), [bx, by] = centre(b);
+    return Math.abs(ax - bx) > Math.abs(ay - by) ? ax - bx : ay - by;
+  });
 }
 
 /** Заливка кружка и квадратной клетки (0 — бумага, 1 — чернила) — для других бланков. */

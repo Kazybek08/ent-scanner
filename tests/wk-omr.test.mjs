@@ -1,9 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { recognizeWeekly } from '../src/wk-omr.js';
+import { recognizeWeekly, recognizeWeeklyMany } from '../src/wk-omr.js';
 import { WK_VERSIONS, codeBits, decodeCode } from '../src/wk-template.js';
 import { recognize } from '../src/omr.js';
-import { wkPhoto } from './wk-synth.mjs';
+import { wkPhoto, wkPhotoSheet } from './wk-synth.mjs';
 
 test('код теста: кодирование и чтение, ошибка одной клетки ловится', () => {
   for (const c of [1, 37, 512, 1023]) assert.equal(decodeCode(codeBits(c)), c);
@@ -68,4 +68,36 @@ test('гибкая раскладка с рисунками: страницы п
   assert.equal(lost.ok, false);
   assert.equal(lost.error, 'unknownTest');
   assert.equal(lost.studentId, '0412');            // ID всё равно прочитан — можно подсказать учителю
+});
+
+test('печать «2 страницы на листе»: на одном фото оба бланка, каждый читается со своими полями', async () => {
+  const { buildLayout } = await import('../src/wk-template.js');
+  const test = { code: 5, kind: 'est', questions: Array.from({ length: 10 }, (_, i) => ({ text: 'q', image: i === 0 ? { w: 70.87, h: 42.83 } : null })) };
+  const { pages } = buildLayout(test);
+  const layoutFor = (code, version) => (code === 5 ? pages.find(p => p.version === version) ?? { error: 'pageMissing' } : { error: 'unknownTest' });
+  const write = (page, skip) => Object.fromEntries(page.slots.map(s => s.n).filter(n => n !== skip).map(n => [n, 4]));
+  const img = wkPhotoSheet({ pages: [
+    { layout: pages[0], code: 5, id: '0001', written: write(pages[0], 4), seed: 2 },
+    { layout: pages[1], code: 5, id: '0001', written: write(pages[1], 9), seed: 3 },
+  ], seed: 4 });
+  // одиночный поиск такое фото не читает — поэтому и нужен поиск нескольких бланков
+  assert.equal(recognizeWeekly(img, { layoutFor }).ok, false);
+  const many = recognizeWeeklyMany(img, { layoutFor });
+  assert.equal(many.length, 2);
+  for (const r of many) assert.ok(r.ok, r.error);
+  assert.deepEqual(many.map(r => r.page), [1, 2]);
+  assert.deepEqual(many.map(r => r.studentId), ['0001', '0001']);
+  assert.deepEqual(many.map(r => r.empty), [[4], [9]]);
+  assert.deepEqual(many[1].ns, pages[1].slots.map(s => s.n));
+});
+
+test('две страницы разных учеников на одном листе и обычное фото одного бланка через recognizeWeeklyMany', () => {
+  const two = recognizeWeeklyMany(wkPhotoSheet({ pages: [
+    { version: WK_VERSIONS.gum, code: 9, id: '0102', written: { 1: 3, 2: 4 } },
+    { version: WK_VERSIONS.gum, code: 9, id: '0203', written: { 1: 3 } },
+  ], seed: 8 }));
+  assert.deepEqual(two.map(r => [r.ok, r.studentId, r.code]), [[true, '0102', 9], [true, '0203', 9]]);
+  const one = recognizeWeeklyMany(wkPhoto({ version: WK_VERSIONS.gum, code: 37, id: '0412', written: { 1: 5 }, seed: 3 }));
+  assert.equal(one.length, 1);
+  assert.equal(one[0].studentId, '0412');
 });

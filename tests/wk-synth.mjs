@@ -99,3 +99,44 @@ export function wkPhoto(opts) {
   }
   return { width: camW, height: camH, gray: out };
 }
+
+/**
+ * Печать «N страниц на листе»: страницы рядом, каждая уменьшена (A4 альбомный — 2 страницы по 70 %).
+ * pages — опции страниц как у wkPhoto; side — страницы рядом по горизонтали.
+ */
+export function wkPhotoSheet({ pages, seed = 1, camW = 1600, camH = 1150, tilt = 1, noise = 5 }) {
+  const R = rng(seed + 7);
+  const rasters = pages.map(o => drawPage(o));
+  const n = pages.length;
+  // лист на фото: небольшая перспектива; внутри — n страниц с полями между ними
+  const j = v => (R() - 0.5) * v * tilt;
+  const sheet = [[camW * 0.05 + j(50), camH * 0.06 + j(40)], [camW * 0.95 + j(50), camH * 0.06 + j(40)],
+    [camW * 0.95 + j(50), camH * 0.94 + j(40)], [camW * 0.05 + j(50), camH * 0.94 + j(40)]];
+  const S = homography([[0, 0], [1, 0], [1, 1], [0, 1]], sheet);            // доля листа → пиксель фото
+  const slotW = 1 / n, padX = 0.03 * slotW, padY = 0.04;
+  const inv = rasters.map((_, i) => {
+    const x0 = i * slotW + padX, x1 = (i + 1) * slotW - padX;
+    const quad = [[x0, padY], [x1, padY], [x1, 1 - padY], [x0, 1 - padY]].map(([u, v]) => project(S, u, v));
+    return homography(quad, [[0, 0], [PAGE.w, 0], [PAGE.w, PAGE.h], [0, PAGE.h]]);
+  });
+  const toSheet = homography(sheet, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  const out = new Uint8Array(camW * camH);
+  for (let y = 0; y < camH; y++) for (let x = 0; x < camW; x++) {
+    const [u, v] = project(toSheet, x + 0.5, y + 0.5);
+    let val;
+    if (u < 0 || v < 0 || u >= 1 || v >= 1) val = 100 + 20 * Math.sin(x * 0.05);
+    else {
+      val = 245;
+      const i = Math.min(n - 1, Math.floor(u / slotW));
+      const [X, Y] = project(inv[i], x + 0.5, y + 0.5);
+      if (X >= 0 && Y >= 0 && X < PAGE.w && Y < PAGE.h) {
+        const P = rasters[i].p, W = rasters[i].W, K2 = 6;
+        const px = X * K2, py = Y * K2, x0 = Math.min(W - 2, px | 0), y0 = Math.min(rasters[i].H - 2, py | 0), tx = px - x0, ty = py - y0;
+        val = (P[y0 * W + x0] * (1 - tx) + P[y0 * W + x0 + 1] * tx) * (1 - ty) + (P[(y0 + 1) * W + x0] * (1 - tx) + P[(y0 + 1) * W + x0 + 1] * tx) * ty;
+      }
+    }
+    val = val * (1 - 0.15 * (x / camW + y / camH) / 2) + (R() - 0.5) * 2 * noise;
+    out[y * camW + x] = val < 0 ? 0 : val > 255 ? 255 : val;
+  }
+  return { width: camW, height: camH, gray: out };
+}
