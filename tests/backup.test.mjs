@@ -13,7 +13,7 @@ test('копия и восстановление: всё на месте, фот
   const text = await makeBackup(dump, new Date('2026-11-28T10:00:00Z'));
   const back = readBackup(text);
   assert.equal(back.createdAt, '2026-11-28T10:00:00.000Z');
-  assert.deepEqual(back.counts, { students: 1, tests: 1, results: 1, settings: 2, wtests: 0, wsheets: 0 });
+  assert.deepEqual(back.counts, { students: 1, tests: 1, results: 1, settings: 2, wtests: 0, wsheets: 0, curators: 0 });
   assert.deepEqual(back.dump.students, dump.students);
   assert.deepEqual(back.dump.tests, dump.tests);
   assert.deepEqual(back.dump.settings, dump.settings);

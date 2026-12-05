@@ -32,6 +32,10 @@
   <!-- Главный экран: шесть разделов -->
   <section class="screen" data-screen="home">
     <p class="lead" data-i18n="app.subtitle"></p>
+    <a class="card school-banner" id="homeSchool" href="#school">
+      <span class="school-banner-main"><b id="homeSchoolName"></b><span class="row-sub" id="homeSchoolRole"></span></span>
+      <span class="school-banner-pending" id="homeSchoolPending" hidden></span>
+    </a>
     <h2 class="home-h" data-i18n="home.ent"></h2>
     <nav class="tiles" aria-label="Menu">
       <a class="tile tile-active" href="#students">
@@ -472,6 +476,70 @@
       <select class="select" id="wkStStudent" data-i18n-aria="wk.st.student"></select>
       <div id="wkStStudentCard" class="gap-top"></div>
     </div>
+  </section>
+
+
+  <!-- ===== Школа: подключение, роль, обмен данными ===== -->
+  <section class="screen" data-screen="school" hidden>
+    <div class="card" id="schLocal">
+      <h2 data-i18n="school.localTitle"></h2>
+      <p class="note" data-i18n="school.localLead"></p>
+      <label class="field-label" for="schLink" data-i18n="school.link"></label>
+      <input class="input" id="schLink" autocomplete="off" inputmode="url" data-i18n-placeholder="school.linkPh">
+      <button class="btn-primary gap-top" id="schConnect" type="button" data-i18n="school.connect"></button>
+    </div>
+
+    <div id="schConnected">
+      <div class="card">
+        <span class="field-label" data-i18n="school.school"></span>
+        <h2 id="schName"></h2>
+        <div id="schSession">
+          <p class="row-sub" id="schWhoami"></p>
+          <button class="btn-primary" id="schPush" type="button"><span id="schPushLabel"></span></button>
+          <button class="btn-secondary gap-top" id="schPull" type="button" data-i18n="school.pull"></button>
+          <p class="note small-gap gap-top" id="schTimes"></p>
+          <p class="warn-text" id="schRejected" hidden></p>
+          <div class="toolbar-links">
+            <button class="btn-link" id="schMyPin" type="button" data-i18n="school.myPin"></button>
+            <button class="btn-link" id="schLogout" type="button" data-i18n="school.logout"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="card" id="schLoginCard">
+        <h2 data-i18n="school.loginTitle"></h2>
+        <div class="segmented" id="schRole" role="radiogroup">
+          <button type="button" role="radio" data-value="admin" data-i18n="school.roleAdmin"></button>
+          <button type="button" role="radio" data-value="curator" data-i18n="school.roleCurator"></button>
+        </div>
+        <div id="schWhoWrap" class="gap-top">
+          <label class="field-label" for="schWho" data-i18n="school.who"></label>
+          <select class="select" id="schWho"></select>
+          <p class="note small-gap" id="schNoCurators" hidden data-i18n="school.noCurators"></p>
+        </div>
+        <label class="field-label gap-top" for="schPin">PIN</label>
+        <input class="input" id="schPin" type="password" inputmode="numeric" autocomplete="current-password" maxlength="8">
+        <button class="btn-primary gap-top" id="schLogin" type="button" data-i18n="school.login"></button>
+      </div>
+
+      <div id="schAdmin">
+        <div class="card" id="schMigrateCard" hidden>
+          <h2 data-i18n="school.migrateTitle"></h2>
+          <p class="note" id="schMigrateText"></p>
+          <button class="btn-primary" id="schMigrate" type="button" data-i18n="school.migrate"></button>
+        </div>
+        <div class="card" id="schCuratorsCard">
+          <div class="row-between"><h2 data-i18n="school.curators"></h2></div>
+          <p class="note small-gap" data-i18n="school.curatorsLead"></p>
+          <p class="note" id="schCuratorsEmpty" hidden data-i18n="school.curatorsEmpty"></p>
+          <ul class="plain-list" id="schCurators"></ul>
+          <button class="btn-secondary btn-small gap-top" id="schCuratorAdd" type="button" data-i18n="school.curatorAdd"></button>
+        </div>
+      </div>
+
+      <button class="btn-link danger-link gap-top" id="schDisconnect" type="button" data-i18n="school.disconnect"></button>
+    </div>
+    <p class="status" id="schMsg" role="status" aria-live="polite"></p>
   </section>
 
   <!-- Заглушка для разделов, которые ещё не готовы -->

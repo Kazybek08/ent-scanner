@@ -156,7 +156,7 @@ function card(sheet, n, title, key = null, q = null) {
     q ? picture(q.image, 'q-img small', t('wk.img.q', { n })) : null,
     key !== null ? el('div', { class: 'row-sub wk-key-small', text: `${t('wk.key')}: ${key || (q?.keyImage ? '' : t('wk.noKey'))}` }) : null,
     q ? picture(q.keyImage, 'key-img', t('wk.img.key', { n })) : null,
-    url ? el('img', { class: 'ans-img', src: url, alt: t('wk.answerImg'), loading: 'lazy', onclick: e => e.currentTarget.classList.toggle('zoom') }) : el('p', { class: 'note', text: t('wk.g.noCrop') }),
+    url ? el('img', { class: 'ans-img', src: url, alt: t('wk.answerImg'), loading: 'lazy', onclick: e => e.currentTarget.classList.toggle('zoom') }) : el('p', { class: 'note', text: t(sheet.syncedBy && !sheet.thumb ? 'sync.otherPhoneWeekly' : 'wk.g.noCrop') }),
   ].filter(Boolean));
   if (sheet.solutions?.[n]) {
     const sol = el('button', { type: 'button', class: 'btn-link', text: t('wk.g.solution'), onclick: () => {

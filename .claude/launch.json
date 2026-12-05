@@ -4,8 +4,31 @@
     {
       "name": "ent-scanner",
       "runtimeExecutable": "node",
-      "runtimeArgs": ["tools/serve.mjs"],
+      "runtimeArgs": [
+        "tools/serve.mjs"
+      ],
       "port": 8080
+    },
+    {
+      "name": "fake-school",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/fake-school.mjs"
+      ],
+      "port": 8090
+    },
+    {
+      "name": "fake-school-open",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "tools/fake-school.mjs"
+      ],
+      "env": {
+        "OPEN": "1",
+        "PORT": "8091",
+        "SCHOOL_NAME": "Prime Academy"
+      },
+      "port": 8091
     }
   ]
 }

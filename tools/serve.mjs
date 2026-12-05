@@ -31,7 +31,9 @@ createServer(async (req, res) => {
     const file = normalize(join(root, path));
     if (!file.startsWith(root)) throw new Error('outside');
     if (!(await stat(file)).isFile()) throw new Error('not file');
-    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+    // отладка: файлы из out/debug можно забрать с другой страницы (например, текст скрипта для редактора Google)
+    const cors = path.startsWith('/out/debug/') ? { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Private-Network': 'true' } : {};
+    res.writeHead(200, { 'Content-Type': types[extname(file)] || 'application/octet-stream', 'Cache-Control': 'no-store', ...cors });
     res.end(await readFile(file));
   } catch {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });

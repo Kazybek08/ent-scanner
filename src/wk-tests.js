@@ -9,6 +9,7 @@ import { renderMedia, imageFromFile, pdfImage } from './wk-images.js';
 import { nextTestCode, parseNumbered, testReport, byTime } from './wk-scoring.js';
 import { buildWeeklyPdf } from './wk-sheet-pdf.js';
 import { openForm } from './form.js';
+import { mode, issueCode } from './sync.js';
 
 const collator = new Intl.Collator(['kk', 'ru'], { sensitivity: 'base', numeric: true });
 
@@ -343,10 +344,17 @@ async function saveEditor() {
   const noKey = questions.map((q, i) => (q.key || q.keyImage ? null : i + 1)).filter(Boolean);
 
   const tests = await db.all('wtests');
+  let code = draft.code ?? null;
+  if (code === null) {
+    // в школе код теста выдаёт школа (он печатается на бланке и должен быть единственным)
+    if (['admin', 'curator'].includes(await mode())) {
+      try { code = await issueCode(); } catch (e) { msg.textContent = t(`school.err.${e.code ?? 'server'}`); msg.classList.add('error'); return; }
+    } else code = nextTestCode(tests);
+  }
   const rec = {
     ...draft,
     id: draft.id ?? uid(),
-    code: draft.code ?? nextTestCode(tests),
+    code,
     createdAt: draft.createdAt ?? Date.now(),
     subject, kind: getSeg('#wkKind'), lang: getSeg('#wkLang'),
     week: week ? +week : null, date: $('#wkDate').value, topic: $('#wkTopic').value.trim(),

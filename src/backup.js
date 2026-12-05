@@ -2,9 +2,9 @@
 // Формат — JSON; фото внутри в base64. Чистые функции — покрыты автотестами.
 
 export const BACKUP_FORMAT = 1;
-const STORES = ['students', 'tests', 'results', 'settings', 'wtests', 'wsheets'];
+const STORES = ['students', 'tests', 'results', 'settings', 'wtests', 'wsheets', 'curators'];
 // появились позже: в старых копиях их нет — считаем пустыми
-const OPTIONAL = ['wtests', 'wsheets'];
+const OPTIONAL = ['wtests', 'wsheets', 'curators'];
 
 function toBase64(bytes) {
   let bin = '';

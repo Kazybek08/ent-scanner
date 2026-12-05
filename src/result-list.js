@@ -25,8 +25,9 @@ export function renderResultList(list, recs, ctx, onOpen, onDeleted) {
   const urls = [];
   for (const rec of recs) {
     const ev = evaluate(rec, ctx);
-    const url = URL.createObjectURL(rec.photo);
-    urls.push(url);
+    // скан с другого телефона приходит без фото — фото остаётся там, где снимали
+    const url = rec.photo ? URL.createObjectURL(rec.photo) : null;
+    if (url) urls.push(url);
     const badge = el('span', { class: 'result-badge' });
     badge.innerHTML = ICON[ev.state];
     let title, sub;
@@ -53,7 +54,7 @@ export function renderResultList(list, recs, ctx, onOpen, onDeleted) {
     del.innerHTML = ICON.trash;
     list.append(el('li', { class: 'result-row' },
       el('button', { type: 'button', class: `result result-${ev.state}`, onclick: () => onOpen(rec.id) },
-        el('img', { src: url, alt: '', width: 48, height: 68 }),
+        url ? el('img', { src: url, alt: '', width: 48, height: 68 }) : el('span', { class: 'no-photo', text: t('sync.otherPhoneShort') }),
         el('span', { class: 'result-body' },
           el('span', { class: 'result-title', text: title }),
           el('span', { class: 'result-sub', text: sub }),

@@ -15,17 +15,21 @@ import { initWeeklyTests, renderWeeklyList, renderWeeklyEditor, renderWeeklyPrin
 import { initWeeklyScan, renderWeeklyScan } from './wk-scan.js';
 import { initWeeklyGrade, renderWeeklyGrade } from './wk-grade.js';
 import { initWeeklyResults, renderWeeklyResults, renderWeeklyStats } from './wk-results.js';
+import { initSchool, renderSchool, connectFromLocation, autoSync } from './school-screen.js';
+import { getSchool, getSession, pending } from './sync.js';
 
 const $ = sel => document.querySelector(sel);
 
 // ---------- Навигация по экранам (через #адрес) ----------
 const SCREENS = ['print', 'scan', 'students', 'tests', 'review', 'settings',          // пробное ЕНТ
-  'weekly', 'wkedit', 'wkprint', 'wkscan', 'wkgrade', 'wkres', 'wkstats'];            // недельные тесты
+  'weekly', 'wkedit', 'wkprint', 'wkscan', 'wkgrade', 'wkres', 'wkstats',             // недельные тесты
+  'school'];                                                                          // школа: роль и обмен данными
 const SOON = [];
 const RENDER = {
   scan: renderScan, students: renderStudents, tests: renderTests, review: renderReview, settings: renderSettings,
   weekly: renderWeeklyList, wkedit: renderWeeklyEditor, wkprint: renderWeeklyPrint, wkscan: renderWeeklyScan,
   wkgrade: renderWeeklyGrade, wkres: renderWeeklyResults, wkstats: renderWeeklyStats,
+  school: renderSchool,
 };
 // данные поменялись (настройки, восстановление копии) — перерисовать открытый раздел
 document.addEventListener('datachange', () => {
@@ -145,6 +149,20 @@ function showInstallHint() {
   $('#installNote').hidden = !!standalone;
 }
 
+// ---------- Школа на главном экране: кто вошёл и сколько не отправлено ----------
+async function renderHomeSchool() {
+  const [school, session, p] = await Promise.all([getSchool(), getSession(), pending()]);
+  const box = $('#homeSchool');
+  $('#homeSchoolName').textContent = school ? school.name : t('school.localShort');
+  $('#homeSchoolRole').textContent = !school ? t('school.localHint') : !session ? t('school.needLogin')
+    : session.open ? t('school.youOpen', { name: session.name }) : session.role === 'admin' ? t('school.roleAdmin') : t('school.youCurator', { name: session.name, groups: session.groups.join(', ') || '—' });
+  const n = session?.role === 'curator' ? p.results : p.total;
+  const pend = $('#homeSchoolPending');
+  pend.hidden = !school || !session || !n;
+  pend.textContent = t('school.notSent', { n });
+  box.classList.toggle('is-warn', !!school && (!session || n > 0));
+}
+
 // ---------- Старт ----------
 await initI18n();
 initForm();
@@ -160,9 +178,15 @@ initWeeklyTests();
 initWeeklyScan();
 initWeeklyGrade();
 initWeeklyResults();
+initSchool();
 requestPersistence();
 updateLangButtons();
 route();
 updateLogoNote();
+renderHomeSchool();
+connectFromLocation().then(autoSync).then(renderHomeSchool);
+document.addEventListener('datachange', renderHomeSchool);
+document.addEventListener('pendingchange', renderHomeSchool);
+document.addEventListener('langchange', renderHomeSchool);
 showInstallHint();
 registerSW();

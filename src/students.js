@@ -4,12 +4,17 @@ import { t, getLang } from './i18n.js';
 import { $, el, saveBlob, shareOrSave, readWorkbook, loadFonts, today } from './util.js';
 import { parseStudentsWorkbook, nextStudentId } from './excel.js';
 import { openForm, closeForm } from './form.js';
+import { mode, issueIds as issueIdsSchool } from './sync.js';
 
 let query = '';
 
 // ID выдаются по возрастанию и никогда не повторяются, даже после удаления ученика:
 // помним самый большой выданный номер.
 async function issueIds(count, existing) {
+  // телефон подключён к школе — ID выдаёт школа: на разных телефонах они не повторятся
+  if (['admin', 'curator'].includes(await mode())) {
+    try { return await issueIdsSchool(count); } catch (e) { throw new Error(t(`school.err.${e.code ?? 'server'}`)); }
+  }
   const last = await getSetting('lastStudentId', '0000');
   const ids = [...existing, last];
   const out = [];

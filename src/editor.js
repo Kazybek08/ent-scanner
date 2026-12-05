@@ -28,6 +28,8 @@ export async function loadContext(testId) {
 export async function openEditor(id, opts = {}) {
   const rec = await db.get('results', id);
   if (!rec) return;
+  // бланк отсканирован на другом телефоне: фото там, исправлять бланк можно только на нём
+  if (!rec.photo) { window.alert(t('sync.otherPhoneEnt')); return; }
   const ctx = await loadContext(rec.testId);
   S = { rec, ctx, draft: structuredClone(rec.edits ?? {}), dirty: false, queue: opts.queue ?? [], onSaved: opts.onSaved, crops: new Map(), photo: null, overlay: null, subjPick: null };
   const dlg = $('#editDialog');

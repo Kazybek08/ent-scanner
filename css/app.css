@@ -496,3 +496,13 @@ a.btn-primary { text-decoration: none; }
 .q-pic.key-img { max-height: 70px; border: 1px solid var(--color-border); }
 .q-pic.zoom { max-height: none; cursor: zoom-out; }
 .wk-head .q-pic.q-img { max-height: 160px; }
+
+/* школа */
+.school-banner { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-3) var(--space-4); text-decoration: none; color: inherit; }
+.school-banner-main { display: flex; flex-direction: column; min-width: 0; }
+.school-banner-main .row-sub { white-space: normal; }
+.school-banner.is-warn { border-color: #EAB308; }
+.school-banner-pending { flex: none; font-size: 13px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #FEF9C3; color: #854D0E; }
+#schName { margin-bottom: var(--space-2); }
+#schDisconnect { display: block; margin: 0 auto; }
+.no-photo { flex: none; width: 48px; height: 68px; display: grid; place-items: center; padding: 2px; border-radius: 4px; background: var(--color-muted); color: var(--color-muted-foreground); font-size: 10px; line-height: 1.2; text-align: center; }
